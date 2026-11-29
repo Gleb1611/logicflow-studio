@@ -1,0 +1,942 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CanvasWorkspace } from './components/CanvasWorkspace';
+import { CreateICModal } from './components/CreateICModal';
+import { InspectorPanel } from './components/InspectorPanel';
+import { PaletteSidebar } from './components/PaletteSidebar';
+import { ProjectsModal } from './components/ProjectsModal';
+import { TopToolbar } from './components/TopToolbar';
+import { TruthTableModal } from './components/TruthTableModal';
+import { HelpModal } from './components/HelpModal';
+import { ExportSheetModal } from './components/print/ExportSheetModal';
+import { COMPONENT_CATALOG, getNodeGeometry } from './engine/catalog';
+import { getAutoLabelKind, isTickableType } from './library';
+import {
+  exportSchemePng,
+  exportSchemeSvg,
+  exportWordReport,
+} from './export/exportReport';
+import { applySimulationStates, simulateCircuit } from './engine/simulator';
+import { DemoPreset } from './presets/demoCircuits';
+import {
+  deleteProjectFromList,
+  exportProjectJson,
+  loadActiveWorkspace,
+  loadCustomICLibrary,
+  loadSavedProjects,
+  parseImportedProjectJson,
+  saveActiveWorkspace,
+  saveCustomICLibrary,
+  saveProjectToList,
+} from './services/storage';
+import {
+  CircuitGraph,
+  CircuitNode,
+  ComponentType,
+  ICDefinition,
+  NodeProperties,
+  SavedProject,
+  SimulationResult,
+  Wire,
+} from './types/circuit';
+
+const MAX_HISTORY = 50;
+
+function makeId(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random()
+    .toString(36)
+    .slice(2, 6)}`;
+}
+
+/* Автоподписи: какие элементы считать «входами» (буквы A, B, C...)
+ * и «выходами» (Y, Y1...) — спрашиваем у библиотеки (флаг autoLabel),
+ * а не зашиваем список типов здесь. */
+function nextInputLabel(nodes: CircuitNode[]): string {
+  const used = new Set(
+    nodes
+      .filter((n) => getAutoLabelKind(n.type) === 'input')
+      .map((n) => n.properties.label?.trim().toUpperCase())
+      .filter(Boolean)
+  );
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  for (const ch of alphabet) {
+    if (!used.has(ch)) return ch;
+  }
+  return `X${nodes.length + 1}`;
+}
+
+function nextOutputLabel(nodes: CircuitNode[]): string {
+  const outs = nodes.filter((n) => getAutoLabelKind(n.type) === 'output');
+  if (outs.length === 0) return 'Y';
+  const used = new Set(
+    outs.map((n) => n.properties.label?.trim().toUpperCase()).filter(Boolean)
+  );
+  for (let i = 1; i <= 32; i++) {
+    const candidate = i === 1 && !used.has('Y') ? 'Y' : `Y${i}`;
+    if (!used.has(candidate)) return candidate;
+  }
+  return `OUT${outs.length + 1}`;
+}
+
+export const App: React.FC = () => {
+  const initialProject = useMemo(() => loadActiveWorkspace(), []);
+  const [projectId, setProjectId] = useState<string>(initialProject.id);
+  const [projectName, setProjectName] = useState<string>(initialProject.name);
+  const [customICs, setCustomICs] = useState<ICDefinition[]>(() => {
+    const lib = loadCustomICLibrary();
+    const map = new Map(lib.map((ic) => [ic.id, ic]));
+    for (const ic of initialProject.customICs ?? []) {
+      map.set(ic.id, ic);
+    }
+    return Array.from(map.values());
+  });
+
+  const icMap = useMemo(
+    () => Object.fromEntries(customICs.map((ic) => [ic.id, ic])),
+    [customICs]
+  );
+
+  // Initial simulation settle
+  const initialSettled = useMemo(() => {
+    const sim = simulateCircuit(initialProject.graph, icMap);
+    return {
+      graph: {
+        nodes: applySimulationStates(initialProject.graph.nodes, sim.nodeStates),
+        wires: initialProject.graph.wires,
+      },
+      sim,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const [graph, setGraph] = useState<CircuitGraph>(initialSettled.graph);
+  const [simulation, setSimulation] = useState<SimulationResult>(
+    initialSettled.sim
+  );
+
+  const [past, setPast] = useState<CircuitGraph[]>([]);
+  const [future, setFuture] = useState<CircuitGraph[]>([]);
+
+  const [selectedNodeIds, setSelectedNodeIds] = useState<Set<string>>(new Set());
+  const [selectedWireId, setSelectedWireId] = useState<string | null>(null);
+  const [snapToGrid, setSnapToGrid] = useState<boolean>(true);
+  const [clockRunning, setClockRunning] = useState<boolean>(true);
+
+  const [showTruthModal, setShowTruthModal] = useState<boolean>(false);
+  // Справочник: открыт + с какого элемента (если открыли из инспектора)
+  const [showHelpModal, setShowHelpModal] = useState<boolean>(false);
+  const [showExportSheet, setShowExportSheet] = useState<boolean>(false);
+  const [helpFocusType, setHelpFocusType] = useState<string | undefined>(
+    undefined
+  );
+  const [showCreateICModal, setShowCreateICModal] = useState<boolean>(false);
+  const [showProjectsModal, setShowProjectsModal] = useState<boolean>(false);
+  const [savedProjects, setSavedProjects] = useState<SavedProject[]>(() =>
+    loadSavedProjects()
+  );
+  const [toast, setToast] = useState<string | null>(null);
+
+  const clipboardRef = useRef<{ nodes: CircuitNode[]; wires: Wire[] } | null>(
+    null
+  );
+  const prevPinsRef = useRef<Record<string, Record<string, boolean>> | undefined>(
+    initialSettled.sim.pinValues
+  );
+  const graphRef = useRef(graph);
+  graphRef.current = graph;
+  const icMapRef = useRef(icMap);
+  icMapRef.current = icMap;
+  const lastClockFlipRef = useRef<Record<string, number>>({});
+
+  const showToastMessage = useCallback((msg: string) => {
+    setToast(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 2600);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const evaluateAndCommit = useCallback(
+    (
+      nextGraph: CircuitGraph,
+      options?: { recordHistory?: boolean; beforeGraph?: CircuitGraph; coldStart?: boolean }
+    ) => {
+      if (options?.recordHistory) {
+        const snapshot = options.beforeGraph ?? graphRef.current;
+        setPast((prev) => [...prev.slice(-(MAX_HISTORY - 1)), snapshot]);
+        setFuture([]);
+      }
+
+      const sim = simulateCircuit(
+        nextGraph,
+        icMapRef.current,
+        options?.coldStart ? undefined : prevPinsRef.current
+      );
+      prevPinsRef.current = sim.pinValues;
+
+      const settledGraph: CircuitGraph = {
+        nodes: applySimulationStates(nextGraph.nodes, sim.nodeStates),
+        wires: nextGraph.wires,
+      };
+      setGraph(settledGraph);
+      setSimulation(sim);
+    },
+    []
+  );
+
+  // Persist active workspace & IC library to localStorage
+  useEffect(() => {
+    saveActiveWorkspace({
+      id: projectId,
+      name: projectName,
+      updatedAt: new Date().toISOString(),
+      graph,
+      customICs,
+    });
+  }, [customICs, graph, projectId, projectName]);
+
+  useEffect(() => {
+    saveCustomICLibrary(customICs);
+  }, [customICs]);
+
+  // Real-time Clock Pulse Scheduler
+  // Какие элементы «тикают» — решает библиотека (флаг tickable):
+  // сейчас это Clock, но новый автотактируемый элемент заработает сам.
+  useEffect(() => {
+    if (!clockRunning) return;
+    const timer = setInterval(() => {
+      const current = graphRef.current;
+      const clocks = current.nodes.filter((n) => isTickableType(n.type));
+      if (clocks.length === 0) return;
+
+      const now = performance.now();
+      let anyFlipped = false;
+      const updatedNodes = current.nodes.map((node) => {
+        if (!isTickableType(node.type)) return node;
+        const hz = Math.max(0.25, node.properties.frequencyHz ?? 1);
+        const halfPeriodMs = 1000 / (2 * hz);
+        const last = lastClockFlipRef.current[node.id] ?? 0;
+        if (now - last >= halfPeriodMs) {
+          lastClockFlipRef.current[node.id] = now;
+          anyFlipped = true;
+          return {
+            ...node,
+            state: {
+              ...node.state,
+              value: !node.state?.value,
+            },
+          };
+        }
+        return node;
+      });
+
+      if (anyFlipped) {
+        evaluateAndCommit({ nodes: updatedNodes, wires: current.wires });
+      }
+    }, 40);
+
+    return () => clearInterval(timer);
+  }, [clockRunning, evaluateAndCommit]);
+
+  const handleStepClock = useCallback(() => {
+    setClockRunning(false);
+    const current = graphRef.current;
+    const hasClocks = current.nodes.some((n) => isTickableType(n.type));
+    if (!hasClocks) {
+      showToastMessage('Добавьте элемент «Генератор тактов (Clock)» для пошагового тактирования');
+      return;
+    }
+
+    // Rising edge (0 -> 1)
+    const highNodes = current.nodes.map((n) =>
+      isTickableType(n.type) ? { ...n, state: { ...n.state, value: true } } : n
+    );
+    evaluateAndCommit({ nodes: highNodes, wires: current.wires });
+
+    // Falling edge after 150ms visual flash
+    setTimeout(() => {
+      const latest = graphRef.current;
+      const lowNodes = latest.nodes.map((n) =>
+        isTickableType(n.type) ? { ...n, state: { ...n.state, value: false } } : n
+      );
+      evaluateAndCommit({ nodes: lowNodes, wires: latest.wires });
+    }, 150);
+  }, [evaluateAndCommit, showToastMessage]);
+
+  const handleResetState = useCallback(() => {
+    const resetNodes = graphRef.current.nodes.map((n) => ({
+      ...n,
+      state: { value: false, prevClk: false, invalid: false },
+    }));
+    prevPinsRef.current = undefined;
+    evaluateAndCommit(
+      { nodes: resetNodes, wires: graphRef.current.wires },
+      { coldStart: true }
+    );
+    showToastMessage('Состояния триггеров и входов сброшены в 0');
+  }, [evaluateAndCommit, showToastMessage]);
+
+  const handleUndo = useCallback(() => {
+    if (past.length === 0) return;
+    const previous = past[past.length - 1];
+    setPast((p) => p.slice(0, -1));
+    setFuture((f) => [graphRef.current, ...f]);
+    prevPinsRef.current = undefined;
+    const sim = simulateCircuit(previous, icMapRef.current);
+    prevPinsRef.current = sim.pinValues;
+    setGraph({
+      nodes: applySimulationStates(previous.nodes, sim.nodeStates),
+      wires: previous.wires,
+    });
+    setSimulation(sim);
+  }, [past]);
+
+  const handleRedo = useCallback(() => {
+    if (future.length === 0) return;
+    const next = future[0];
+    setFuture((f) => f.slice(1));
+    setPast((p) => [...p, graphRef.current]);
+    prevPinsRef.current = undefined;
+    const sim = simulateCircuit(next, icMapRef.current);
+    prevPinsRef.current = sim.pinValues;
+    setGraph({
+      nodes: applySimulationStates(next.nodes, sim.nodeStates),
+      wires: next.wires,
+    });
+    setSimulation(sim);
+  }, [future]);
+
+  const createNodeInstance = useCallback(
+    (
+      type: ComponentType,
+      x: number,
+      y: number,
+      icId?: string
+    ): CircuitNode => {
+      const meta = COMPONENT_CATALOG.find((c) => c.type === type);
+      const props: NodeProperties = { ...(meta?.defaultProps ?? {}) };
+
+      // автоподпись по флагу элемента: входы получают A, B, C...,
+      // выходы — Y, Y1, Y2...
+      const labelKind = getAutoLabelKind(type);
+      if (labelKind === 'input') {
+        props.label = nextInputLabel(graphRef.current.nodes);
+      } else if (labelKind === 'output') {
+        props.label = nextOutputLabel(graphRef.current.nodes);
+      }
+
+      return {
+        id: makeId('node'),
+        type,
+        x,
+        y,
+        icId,
+        properties: props,
+        state: { value: false, prevClk: false, invalid: false },
+      };
+    },
+    []
+  );
+
+  const handleAddComponentFromPalette = useCallback(
+    (type: ComponentType, icId?: string) => {
+      const count = graphRef.current.nodes.length;
+      const x = 180 + ((count * 30) % 360);
+      const y = 120 + ((count * 30) % 260);
+      const newNode = createNodeInstance(type, x, y, icId);
+      evaluateAndCommit(
+        {
+          nodes: [...graphRef.current.nodes, newNode],
+          wires: graphRef.current.wires,
+        },
+        { recordHistory: true }
+      );
+      setSelectedNodeIds(new Set([newNode.id]));
+      setSelectedWireId(null);
+    },
+    [createNodeInstance, evaluateAndCommit]
+  );
+
+  const handleDropCatalogItem = useCallback(
+    (type: ComponentType, worldX: number, worldY: number, icId?: string) => {
+      const newNode = createNodeInstance(type, worldX, worldY, icId);
+      evaluateAndCommit(
+        {
+          nodes: [...graphRef.current.nodes, newNode],
+          wires: graphRef.current.wires,
+        },
+        { recordHistory: true }
+      );
+      setSelectedNodeIds(new Set([newNode.id]));
+      setSelectedWireId(null);
+    },
+    [createNodeInstance, evaluateAndCommit]
+  );
+
+  const handleMoveNodesLive = useCallback(
+    (positions: Record<string, { x: number; y: number }>) => {
+      setGraph((prev) => ({
+        ...prev,
+        nodes: prev.nodes.map((n) =>
+          positions[n.id] ? { ...n, x: positions[n.id].x, y: positions[n.id].y } : n
+        ),
+      }));
+    },
+    []
+  );
+
+  const handleMoveNodesCommit = useCallback((beforeGraph: CircuitGraph) => {
+    setPast((prev) => [...prev.slice(-(MAX_HISTORY - 1)), beforeGraph]);
+    setFuture([]);
+  }, []);
+
+  const handleConnectPins = useCallback(
+    (
+      fromNodeId: string,
+      fromPinId: string,
+      toNodeId: string,
+      toPinId: string
+    ) => {
+      const current = graphRef.current;
+      // Each input pin accepts one driving wire (replaces previous wire on same input)
+      const filteredWires = current.wires.filter(
+        (w) => !(w.toNodeId === toNodeId && w.toPinId === toPinId)
+      );
+      const newWire: Wire = {
+        id: makeId('wire'),
+        fromNodeId,
+        fromPinId,
+        toNodeId,
+        toPinId,
+      };
+      evaluateAndCommit(
+        { nodes: current.nodes, wires: [...filteredWires, newWire] },
+        { recordHistory: true }
+      );
+    },
+    [evaluateAndCommit]
+  );
+
+  const handleDeleteWire = useCallback(
+    (wireId: string) => {
+      const current = graphRef.current;
+      evaluateAndCommit(
+        {
+          nodes: current.nodes,
+          wires: current.wires.filter((w) => w.id !== wireId),
+        },
+        { recordHistory: true }
+      );
+      if (selectedWireId === wireId) setSelectedWireId(null);
+    },
+    [evaluateAndCommit, selectedWireId]
+  );
+
+  const handleDeleteSelection = useCallback(() => {
+    const current = graphRef.current;
+    if (selectedWireId) {
+      handleDeleteWire(selectedWireId);
+      return;
+    }
+    if (selectedNodeIds.size === 0) return;
+
+    const nextNodes = current.nodes.filter((n) => !selectedNodeIds.has(n.id));
+    const nextWires = current.wires.filter(
+      (w) =>
+        !selectedNodeIds.has(w.fromNodeId) && !selectedNodeIds.has(w.toNodeId)
+    );
+    setSelectedNodeIds(new Set());
+    evaluateAndCommit(
+      { nodes: nextNodes, wires: nextWires },
+      { recordHistory: true }
+    );
+  }, [evaluateAndCommit, handleDeleteWire, selectedNodeIds, selectedWireId]);
+
+  const handleDuplicateSelection = useCallback(() => {
+    const current = graphRef.current;
+    if (selectedNodeIds.size === 0) return;
+
+    const idRemap = new Map<string, string>();
+    const newNodes: CircuitNode[] = [];
+
+    for (const n of current.nodes) {
+      if (!selectedNodeIds.has(n.id)) continue;
+      const newId = makeId('node');
+      idRemap.set(n.id, newId);
+      newNodes.push({
+        ...JSON.parse(JSON.stringify(n)),
+        id: newId,
+        x: n.x + 30,
+        y: n.y + 30,
+      });
+    }
+
+    const newWires: Wire[] = [];
+    for (const w of current.wires) {
+      if (idRemap.has(w.fromNodeId) && idRemap.has(w.toNodeId)) {
+        newWires.push({
+          id: makeId('wire'),
+          fromNodeId: idRemap.get(w.fromNodeId)!,
+          fromPinId: w.fromPinId,
+          toNodeId: idRemap.get(w.toNodeId)!,
+          toPinId: w.toPinId,
+        });
+      }
+    }
+
+    evaluateAndCommit(
+      {
+        nodes: [...current.nodes, ...newNodes],
+        wires: [...current.wires, ...newWires],
+      },
+      { recordHistory: true }
+    );
+    setSelectedNodeIds(new Set(newNodes.map((n) => n.id)));
+    setSelectedWireId(null);
+  }, [evaluateAndCommit, selectedNodeIds]);
+
+  const handleToggleSwitch = useCallback(
+    (nodeId: string) => {
+      const current = graphRef.current;
+      const nextNodes = current.nodes.map((n) =>
+        n.id === nodeId
+          ? { ...n, state: { ...n.state, value: !n.state?.value } }
+          : n
+      );
+      evaluateAndCommit({ nodes: nextNodes, wires: current.wires });
+    },
+    [evaluateAndCommit]
+  );
+
+  const handleButtonPress = useCallback(
+    (nodeId: string, pressed: boolean) => {
+      const current = graphRef.current;
+      const nextNodes = current.nodes.map((n) =>
+        n.id === nodeId ? { ...n, state: { ...n.state, value: pressed } } : n
+      );
+      evaluateAndCommit({ nodes: nextNodes, wires: current.wires });
+    },
+    [evaluateAndCommit]
+  );
+
+  const handleUpdateNodeProps = useCallback(
+    (nodeId: string, patch: Partial<NodeProperties>) => {
+      const current = graphRef.current;
+      const updatedNodes = current.nodes.map((n) =>
+        n.id === nodeId
+          ? { ...n, properties: { ...n.properties, ...patch } }
+          : n
+      );
+
+      // Prune wires connected to removed pins if inputCount shrunk
+      const targetNode = updatedNodes.find((n) => n.id === nodeId);
+      let updatedWires = current.wires;
+      if (targetNode) {
+        const validPins = new Set(
+          getNodeGeometry(targetNode, icMapRef.current).pins.map((p) => p.id)
+        );
+        updatedWires = current.wires.filter((w) => {
+          if (w.fromNodeId === nodeId && !validPins.has(w.fromPinId)) return false;
+          if (w.toNodeId === nodeId && !validPins.has(w.toPinId)) return false;
+          return true;
+        });
+      }
+
+      evaluateAndCommit(
+        { nodes: updatedNodes, wires: updatedWires },
+        { recordHistory: true }
+      );
+    },
+    [evaluateAndCommit]
+  );
+
+  // Global keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        handleDuplicateSelection();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+        if (selectedNodeIds.size === 0) return;
+        const nodes = graphRef.current.nodes.filter((n) =>
+          selectedNodeIds.has(n.id)
+        );
+        const wires = graphRef.current.wires.filter(
+          (w) =>
+            selectedNodeIds.has(w.fromNodeId) && selectedNodeIds.has(w.toNodeId)
+        );
+        clipboardRef.current = JSON.parse(JSON.stringify({ nodes, wires }));
+        showToastMessage(`Скопировано элементов: ${nodes.length}`);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+        const clip = clipboardRef.current;
+        if (!clip || clip.nodes.length === 0) return;
+        e.preventDefault();
+        const remap = new Map<string, string>();
+        const pastedNodes: CircuitNode[] = clip.nodes.map((n) => {
+          const id = makeId('node');
+          remap.set(n.id, id);
+          return { ...JSON.parse(JSON.stringify(n)), id, x: n.x + 30, y: n.y + 30 };
+        });
+        const pastedWires: Wire[] = clip.wires
+          .filter((w) => remap.has(w.fromNodeId) && remap.has(w.toNodeId))
+          .map((w) => ({
+            id: makeId('wire'),
+            fromNodeId: remap.get(w.fromNodeId)!,
+            fromPinId: w.fromPinId,
+            toNodeId: remap.get(w.toNodeId)!,
+            toPinId: w.toPinId,
+          }));
+        evaluateAndCommit(
+          {
+            nodes: [...graphRef.current.nodes, ...pastedNodes],
+            wires: [...graphRef.current.wires, ...pastedWires],
+          },
+          { recordHistory: true }
+        );
+        setSelectedNodeIds(new Set(pastedNodes.map((n) => n.id)));
+        return;
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        handleDeleteSelection();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    evaluateAndCommit,
+    handleDeleteSelection,
+    handleDuplicateSelection,
+    handleRedo,
+    handleUndo,
+    selectedNodeIds,
+    showToastMessage,
+  ]);
+
+  const loadFullProjectIntoStudio = useCallback(
+    (proj: SavedProject, toastText?: string) => {
+      if (proj.customICs?.length) {
+        setCustomICs((prev) => {
+          const merged = new Map(prev.map((ic) => [ic.id, ic]));
+          for (const ic of proj.customICs) merged.set(ic.id, ic);
+          const arr = Array.from(merged.values());
+          icMapRef.current = Object.fromEntries(arr.map((i) => [i.id, i]));
+          return arr;
+        });
+      }
+      setProjectId(proj.id);
+      setProjectName(proj.name);
+      setPast([]);
+      setFuture([]);
+      setSelectedNodeIds(new Set());
+      setSelectedWireId(null);
+      prevPinsRef.current = undefined;
+
+      const cloneGraph: CircuitGraph = JSON.parse(JSON.stringify(proj.graph));
+      evaluateAndCommit(cloneGraph, { coldStart: true });
+      if (toastText) showToastMessage(toastText);
+    },
+    [evaluateAndCommit, showToastMessage]
+  );
+
+  const handleLoadPreset = (preset: DemoPreset) => {
+    loadFullProjectIntoStudio(
+      {
+        id: makeId('proj'),
+        name: preset.title,
+        description: preset.subtitle,
+        updatedAt: new Date().toISOString(),
+        graph: preset.graph,
+        customICs: preset.customICs ?? [],
+      },
+      `Загружен пример: «${preset.title}»`
+    );
+  };
+
+  const handleInspectIC = useCallback(
+    (icId: string) => {
+      const def = icMapRef.current[icId];
+      if (!def) return;
+      loadFullProjectIntoStudio(
+        {
+          id: makeId('ic_view'),
+          name: `Внутренняя схема: ${def.name}`,
+          updatedAt: new Date().toISOString(),
+          graph: def.graph,
+          customICs,
+        },
+        `Открыта внутренняя схема микросхемы «${def.shortName}»`
+      );
+    },
+    [customICs, loadFullProjectIntoStudio]
+  );
+
+  const handleQuickSave = () => {
+    const record: SavedProject = {
+      id: projectId === 'active_workspace' ? makeId('proj') : projectId,
+      name: projectName.trim() || 'Без названия',
+      updatedAt: new Date().toISOString(),
+      graph,
+      customICs,
+    };
+    setProjectId(record.id);
+    setSavedProjects(saveProjectToList(record));
+    showToastMessage(`Проект «${record.name}» сохранён в библиотеку браузера`);
+  };
+
+  const handleImportJsonFile = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const imported = parseImportedProjectJson(String(reader.result));
+        loadFullProjectIntoStudio(
+          imported,
+          `Импортирован проект «${imported.name}»`
+        );
+      } catch (err) {
+        showToastMessage(
+          err instanceof Error ? err.message : 'Ошибка чтения JSON-файла'
+        );
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  return (
+    <div className="studio-shell">
+      <TopToolbar
+        projectName={projectName}
+        onChangeProjectName={setProjectName}
+        clockRunning={clockRunning}
+        onToggleClockRunning={() => setClockRunning((v) => !v)}
+        onStepClock={handleStepClock}
+        onResetState={handleResetState}
+        canUndo={past.length > 0}
+        canRedo={future.length > 0}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        onClearCanvas={() => {
+          setSelectedNodeIds(new Set());
+          setSelectedWireId(null);
+          evaluateAndCommit({ nodes: [], wires: [] }, { recordHistory: true, coldStart: true });
+        }}
+        onOpenTruthTable={() => setShowTruthModal(true)}
+        onOpenCreateIC={() => setShowCreateICModal(true)}
+        onOpenProjects={() => setShowProjectsModal(true)}
+        onQuickSave={handleQuickSave}
+        onExportJson={() => {
+          exportProjectJson({
+            id: projectId,
+            name: projectName,
+            updatedAt: new Date().toISOString(),
+            graph,
+            customICs,
+          });
+          showToastMessage('Схема экспортирована в файл .logic.json');
+        }}
+        onImportJsonFile={handleImportJsonFile}
+        onExportPng={async () => {
+          try {
+            await exportSchemePng(graph, icMap, projectName, {
+              wireValues: simulation.wireValues,
+            });
+            showToastMessage('Чертёж схемы сохранён в PNG');
+          } catch {
+            showToastMessage('Не удалось создать PNG');
+          }
+        }}
+        onExportSvg={() => {
+          exportSchemeSvg(graph, icMap, projectName, {
+            wireValues: simulation.wireValues,
+          });
+          showToastMessage('Чертёж схемы сохранён в SVG');
+        }}
+        onExportWord={async () => {
+          try {
+            await exportWordReport(graph, icMap, projectName, {
+              wireValues: simulation.wireValues,
+            });
+            showToastMessage('Word-отчёт собран: схема, таблица, формулы');
+          } catch {
+            showToastMessage('Не удалось собрать Word-отчёт');
+          }
+        }}
+        onOpenExportSheet={() => setShowExportSheet(true)}
+        onOpenHelp={() => {
+          setHelpFocusType(undefined);
+          setShowHelpModal(true);
+        }}
+      />
+
+      <main className="studio-main">
+        <PaletteSidebar
+          customICs={customICs}
+          onAddComponent={handleAddComponentFromPalette}
+          onOpenCreateIC={() => setShowCreateICModal(true)}
+          onDeleteCustomIC={(icId) => {
+            setCustomICs((prev) => prev.filter((ic) => ic.id !== icId));
+            showToastMessage('Микросхема удалена из библиотеки');
+          }}
+          onLoadICIntoEditor={(ic) => handleInspectIC(ic.id)}
+        />
+
+        <CanvasWorkspace
+          graph={graph}
+          simulation={simulation}
+          icMap={icMap}
+          selectedNodeIds={selectedNodeIds}
+          selectedWireId={selectedWireId}
+          snapToGrid={snapToGrid}
+          onToggleSnap={() => setSnapToGrid((s) => !s)}
+          onSelectNodes={(ids, wireId = null) => {
+            setSelectedNodeIds(ids);
+            setSelectedWireId(wireId);
+          }}
+          onMoveNodesLive={handleMoveNodesLive}
+          onMoveNodesCommit={handleMoveNodesCommit}
+          onConnectPins={handleConnectPins}
+          onDeleteWire={handleDeleteWire}
+          onToggleSwitch={handleToggleSwitch}
+          onButtonPress={handleButtonPress}
+          onDropCatalogItem={handleDropCatalogItem}
+          onInspectIC={handleInspectIC}
+        />
+
+        <InspectorPanel
+          graph={graph}
+          simulation={simulation}
+          icMap={icMap}
+          selectedNodeIds={selectedNodeIds}
+          selectedWireId={selectedWireId}
+          onUpdateNodeProps={handleUpdateNodeProps}
+          onDeleteSelection={handleDeleteSelection}
+          onDuplicateSelection={handleDuplicateSelection}
+          onOpenCreateICFromSelection={() => setShowCreateICModal(true)}
+          onInspectIC={handleInspectIC}
+          onOpenHelpFor={(type) => {
+            setHelpFocusType(type);
+            setShowHelpModal(true);
+          }}
+        />
+      </main>
+
+      {showHelpModal && (
+        <HelpModal
+          initialType={helpFocusType}
+          onAddComponent={(type) => {
+            handleAddComponentFromPalette(type);
+            showToastMessage('Элемент добавлен на холст');
+          }}
+          onClose={() => {
+            setShowHelpModal(false);
+            setHelpFocusType(undefined);
+          }}
+        />
+      )}
+
+      {showExportSheet && (
+        <ExportSheetModal
+          graph={graph}
+          icMap={icMap}
+          projectName={projectName}
+          wireValues={simulation.wireValues}
+          onClose={() => setShowExportSheet(false)}
+          onToast={showToastMessage}
+        />
+      )}
+
+      {showTruthModal && (
+        <TruthTableModal
+          graph={graph}
+          icMap={icMap}
+          onClose={() => setShowTruthModal(false)}
+          onApplyInputRow={(valuesByNodeId) => {
+            const nextNodes = graph.nodes.map((n) =>
+              valuesByNodeId[n.id] !== undefined
+                ? { ...n, state: { ...n.state, value: valuesByNodeId[n.id] } }
+                : n
+            );
+            evaluateAndCommit({ nodes: nextNodes, wires: graph.wires });
+            showToastMessage('Комбинация входов подана на схему');
+          }}
+        />
+      )}
+
+      {showCreateICModal && (
+        <CreateICModal
+          graph={graph}
+          selectedNodeIds={selectedNodeIds}
+          onClose={() => setShowCreateICModal(false)}
+          onCreated={(newIc) => {
+            setCustomICs((prev) => [...prev, newIc]);
+            showToastMessage(
+              `Микросхема «${newIc.shortName}» добавлена в левую палитру!`
+            );
+          }}
+        />
+      )}
+
+      {showProjectsModal && (
+        <ProjectsModal
+          savedProjects={savedProjects}
+          currentProjectName={projectName}
+          onClose={() => setShowProjectsModal(false)}
+          onLoadPreset={handleLoadPreset}
+          onSaveCurrentAsNew={(title) => {
+            const rec: SavedProject = {
+              id: makeId('proj'),
+              name: title,
+              updatedAt: new Date().toISOString(),
+              graph,
+              customICs,
+            };
+            setProjectId(rec.id);
+            setProjectName(title);
+            setSavedProjects(saveProjectToList(rec));
+            showToastMessage(`Схема «${title}» сохранена`);
+          }}
+          onLoadSavedProject={(proj) =>
+            loadFullProjectIntoStudio(proj, `Открыт проект «${proj.name}»`)
+          }
+          onDeleteSavedProject={(id) =>
+            setSavedProjects(deleteProjectFromList(id))
+          }
+          onNewBlankProject={() => {
+            setProjectId(makeId('proj'));
+            setProjectName('Новая логическая схема');
+            setPast([]);
+            setFuture([]);
+            setSelectedNodeIds(new Set());
+            setSelectedWireId(null);
+            prevPinsRef.current = undefined;
+            evaluateAndCommit({ nodes: [], wires: [] }, { coldStart: true });
+          }}
+        />
+      )}
+
+      {toast && <div className="studio-toast">{toast}</div>}
+    </div>
+  );
+};
+
+export default App;

@@ -1,0 +1,317 @@
+/* ============================================================================
+ *  Стили экспорта листов и редактора шаблонов (components/print)
+ *  Используют общие переменные темы из styles.css.
+ * ========================================================================== */
+
+/* ---------- окно экспорта ---------- */
+.tpl-export-body {
+  display: grid;
+  grid-template-columns: 340px 1fr;
+  gap: 18px;
+  align-items: start;
+}
+.tpl-export-settings,
+.tpl-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tpl-export-settings h4,
+.tpl-inspector h4 {
+  margin: 6px 0 0;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+.tpl-muted {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+.tpl-warn {
+  font-size: 12px;
+  color: #fbbf24;
+  margin: 0;
+}
+.tpl-note {
+  margin: 0;
+  font-size: 12px;
+  color: #bae6fd;
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 7px;
+  padding: 8px 10px;
+  line-height: 1.45;
+}
+.tpl-error {
+  font-size: 12.5px;
+  color: #fda4af;
+  background: rgba(244, 63, 94, 0.12);
+  border: 1px solid rgba(244, 63, 94, 0.35);
+  border-radius: 7px;
+  padding: 8px 10px;
+}
+
+.tpl-select-wide,
+.tpl-field input[type='text'],
+.tpl-field input[type='number'],
+.tpl-field select,
+.tpl-field textarea,
+.tpl-header-controls select,
+.tpl-name-input {
+  background: #090e1a;
+  border: 1px solid #263449;
+  border-radius: 7px;
+  color: var(--text-main);
+  font-size: 12.5px;
+  padding: 7px 9px;
+  width: 100%;
+  font-family: inherit;
+}
+.tpl-field textarea {
+  resize: vertical;
+}
+.tpl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.tpl-field-wide {
+  grid-column: 1 / -1;
+}
+.tpl-fields-grid,
+.tpl-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.tpl-fields-grid {
+  grid-template-columns: 1fr;
+}
+.tpl-check {
+  font-size: 12px;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tpl-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tpl-actions-row .btn-secondary,
+.tpl-actions-row .btn-danger {
+  padding: 6px 10px;
+}
+
+.tpl-format-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.tpl-format-btn {
+  background: #131c31;
+  border: 1px solid #263449;
+  border-radius: 7px;
+  color: #cbd5e1;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 8px 6px;
+  cursor: pointer;
+}
+.tpl-format-btn:hover {
+  border-color: #475569;
+}
+.tpl-format-btn.active {
+  background: rgba(56, 189, 248, 0.15);
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+
+/* ---------- предпросмотр ---------- */
+.tpl-export-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.tpl-preview-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.tpl-preview-sheet {
+  background: #334155;
+  border-radius: 10px;
+  padding: 14px;
+  display: flex;
+  justify-content: center;
+}
+.tpl-preview-sheet img {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #fff;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.5);
+}
+
+/* ---------- редактор шаблона ---------- */
+.tpl-editor-backdrop {
+  z-index: 120; /* поверх окна экспорта */
+  padding: 12px;
+}
+.tpl-editor-window {
+  max-width: 1500px;
+  height: 94vh;
+  max-height: 94vh;
+}
+.tpl-editor-window .modal-header {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.tpl-header-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tpl-header-controls select {
+  width: auto;
+}
+.tpl-name-input {
+  width: 240px;
+}
+.tpl-editor-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 110px 1fr 280px;
+}
+.tpl-tools {
+  border-right: 1px solid #1e293b;
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+}
+.tpl-tool-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  background: #131c31;
+  border: 1px solid #263449;
+  border-radius: 8px;
+  color: #cbd5e1;
+  font-size: 11px;
+  padding: 8px 4px;
+  cursor: pointer;
+}
+.tpl-tool-btn:hover {
+  border-color: #475569;
+}
+.tpl-tool-btn.active {
+  background: rgba(56, 189, 248, 0.15);
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+.tpl-tools-sep {
+  height: 1px;
+  background: #1e293b;
+  margin: 4px 0;
+}
+.tpl-stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: #1e293b;
+}
+.tpl-canvas-wrap {
+  flex: 1;
+  overflow: auto;
+  padding: 20px;
+  outline: none;
+}
+.tpl-canvas {
+  display: block;
+  background: #fff;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+  margin: 0 auto;
+  user-select: none;
+}
+.tpl-handle {
+  fill: #f59e0b;
+  stroke: #fff;
+  stroke-width: 0.3;
+  cursor: move;
+}
+.tpl-statusbar {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 7px 14px;
+  font-size: 12px;
+  color: #cbd5e1;
+  border-top: 1px solid #0f172a;
+  background: #0f172a;
+}
+.tpl-inspector {
+  border-left: 1px solid #1e293b;
+  padding: 14px;
+  overflow-y: auto;
+}
+.tpl-token-list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.7;
+}
+.tpl-token-list code {
+  color: #7dd3fc;
+}
+.tpl-seg {
+  display: inline-flex;
+  border: 1px solid #263449;
+  border-radius: 7px;
+  overflow: hidden;
+}
+.tpl-seg button {
+  background: #090e1a;
+  border: none;
+  color: #cbd5e1;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+.tpl-seg button.on {
+  background: rgba(56, 189, 248, 0.2);
+  color: #e0f2fe;
+}
+.tpl-fill-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+@media (max-width: 1000px) {
+  .tpl-export-body {
+    grid-template-columns: 1fr;
+  }
+  .tpl-editor-body {
+    grid-template-columns: 90px 1fr;
+  }
+  .tpl-inspector {
+    display: none;
+  }
+}
