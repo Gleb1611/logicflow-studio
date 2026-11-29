@@ -115,6 +115,7 @@ export interface ExportPrefs {
   format: SheetFormat;
   dpi: number;
   quality: number;
+  autoLayout: boolean;
   /** Запоминаем только «постоянные» поля — не название схемы и не дату. */
   fields: Partial<ExportFields>;
 }
@@ -124,6 +125,7 @@ export const DEFAULT_PREFS: ExportPrefs = {
   format: 'png',
   dpi: 150,
   quality: 0.92,
+  autoLayout: false,
   fields: {},
 };
 
@@ -139,6 +141,7 @@ export function loadExportPrefs(storage: StorageLike | null = defaultStorage()):
         ? (p.format as SheetFormat) : DEFAULT_PREFS.format,
       dpi: typeof p.dpi === 'number' ? p.dpi : DEFAULT_PREFS.dpi,
       quality: typeof p.quality === 'number' ? Math.min(1, Math.max(0.3, p.quality)) : DEFAULT_PREFS.quality,
+      autoLayout: p.autoLayout === true,
       fields: p.fields && typeof p.fields === 'object' ? p.fields : {},
     };
   } catch {

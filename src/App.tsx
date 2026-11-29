@@ -759,6 +759,7 @@ export const App: React.FC = () => {
           try {
             await exportSchemePng(graph, icMap, projectName, {
               wireValues: simulation.wireValues,
+              autoLayout: false, // расположение как на холсте
             });
             showToastMessage('Чертёж схемы сохранён в PNG');
           } catch {
@@ -768,6 +769,7 @@ export const App: React.FC = () => {
         onExportSvg={() => {
           exportSchemeSvg(graph, icMap, projectName, {
             wireValues: simulation.wireValues,
+            autoLayout: false,
           });
           showToastMessage('Чертёж схемы сохранён в SVG');
         }}
@@ -775,6 +777,7 @@ export const App: React.FC = () => {
           try {
             await exportWordReport(graph, icMap, projectName, {
               wireValues: simulation.wireValues,
+              autoLayout: false,
             });
             showToastMessage('Word-отчёт собран: схема, таблица, формулы');
           } catch {

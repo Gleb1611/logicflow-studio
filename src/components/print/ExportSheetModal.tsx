@@ -46,6 +46,7 @@ export const ExportSheetModal: React.FC<Props> = ({
   const [format, setFormat] = useState<SheetFormat>(prefs.format);
   const [dpi, setDpi] = useState(prefs.dpi);
   const [quality, setQuality] = useState(prefs.quality);
+  const [autoLayout, setAutoLayout] = useState(prefs.autoLayout);
   const [fields, setFields] = useState<ExportFields>(() => {
     const base = defaultFields(projectName);
     // запомненные поля поверх значений по умолчанию (пустые не затирают)
@@ -68,13 +69,13 @@ export const ExportSheetModal: React.FC<Props> = ({
   useEffect(() => {
     const persistent: ExportFields = {};
     for (const k of PERSISTENT_FIELDS) if (fields[k]) persistent[k] = fields[k];
-    saveExportPrefs({ templateId: template.id, format, dpi, quality, fields: persistent });
-  }, [template.id, format, dpi, quality, fields]);
+    saveExportPrefs({ templateId: template.id, format, dpi, quality, autoLayout, fields: persistent });
+  }, [template.id, format, dpi, quality, autoLayout, fields]);
 
   // Предпросмотр: тот же SVG, из которого потом делается файл
   const preview = useMemo(() => {
     try {
-      const sheet = composeSheet({ graph, icMap, template, fields, wireValues });
+      const sheet = composeSheet({ graph, icMap, template, fields, wireValues, autoLayout });
       return {
         url: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(sheet.svg),
         widthMm: sheet.widthMm,
@@ -83,7 +84,7 @@ export const ExportSheetModal: React.FC<Props> = ({
     } catch {
       return null;
     }
-  }, [graph, icMap, template, fields, wireValues]);
+  }, [graph, icMap, template, fields, wireValues, autoLayout]);
 
   const px = preview ? sheetPixelSize(preview.widthMm, preview.heightMm, dpi) : null;
 
@@ -92,7 +93,7 @@ export const ExportSheetModal: React.FC<Props> = ({
     setError(null);
     try {
       const name = await exportSheet({
-        graph, icMap, projectName, template, fields, format, dpi, quality, wireValues,
+        graph, icMap, projectName, template, fields, format, dpi, quality, autoLayout, wireValues,
       });
       onToast(`Лист сохранён: ${name}`);
     } catch (e) {
@@ -223,6 +224,19 @@ export const ExportSheetModal: React.FC<Props> = ({
                   ))}
                 </div>
               )}
+
+              <h4>Расположение элементов</h4>
+              <div className="tpl-format-grid tpl-layout-grid">
+                <button type="button" className={`tpl-format-btn ${!autoLayout ? 'active' : ''}`}
+                  onClick={() => setAutoLayout(false)}>Как на холсте</button>
+                <button type="button" className={`tpl-format-btn ${autoLayout ? 'active' : ''}`}
+                  onClick={() => setAutoLayout(true)}>Автокомпоновка</button>
+              </div>
+              <p className="tpl-muted">
+                {autoLayout
+                  ? 'Элементы раскладываются заново по колонкам «входы | элементы | индикаторы».'
+                  : 'Координаты элементов сохраняются: схема на листе выглядит так же, как в рабочей области.'}
+              </p>
 
               <h4>Формат файла</h4>
               <div className="tpl-format-grid">

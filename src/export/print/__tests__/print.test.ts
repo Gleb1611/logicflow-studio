@@ -22,6 +22,7 @@ import {
 } from '../templateStore';
 import { buildVsdx } from '../vsdx';
 import { buildSchemeSvg } from '../../schemeSvg';
+import { composeSheet } from '../exportSheet';
 import { CircuitGraph, CircuitNode } from '../../../types/circuit';
 
 /** Хранилище в памяти вместо localStorage. */
@@ -255,5 +256,30 @@ describe('Регрессия: чертёж схемы — валидный XML',
     expect(svg).not.toMatch(/>&</);
     // bare: без собственной белой подложки и рамки
     expect(svg).not.toContain('fill="#ffffff"/>\n<rect x="8"');
+  });
+});
+
+describe('Расположение элементов на листе', () => {
+  const mk = (id: string, x: number, y: number): CircuitNode => ({
+    id, type: 'SWITCH', x, y, properties: {},
+    state: { value: false, prevClk: false, invalid: false },
+  });
+  const graph: CircuitGraph = { nodes: [mk('a', 100, 100), mk('b', 400, 250)], wires: [] };
+  const base = {
+    graph, icMap: {}, template: BUILTIN_TEMPLATES[2], fields: defaultFields('t'),
+  };
+  /** Позиции корпусов (rect с rx="6") в чертеже схемы. */
+  const boxes = (svg: string) =>
+    [...svg.matchAll(/<rect x="([\d.-]+)" y="([\d.-]+)"[^>]*rx="6"/g)].map((m) => [Number(m[1]), Number(m[2])]);
+
+  it('«как на холсте»: относительные расстояния равны координатам на холсте', () => {
+    const [a, b] = boxes(composeSheet({ ...base, autoLayout: false }).schemeSvg);
+    expect(b[0] - a[0]).toBe(300);
+    expect(b[1] - a[1]).toBe(150);
+  });
+
+  it('автокомпоновка раскладывает иначе', () => {
+    const [a, b] = boxes(composeSheet({ ...base, autoLayout: true }).schemeSvg);
+    expect(b[0] - a[0] === 300 && b[1] - a[1] === 150).toBe(false);
   });
 });

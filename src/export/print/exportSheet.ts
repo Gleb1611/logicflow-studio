@@ -27,16 +27,20 @@ export interface ExportSheetOptions {
   dpi: number;
   /** 0..1 для JPEG/WebP. */
   quality: number;
+  /** false (по умолчанию в UI) — позиции элементов как на холсте;
+   *  true — автокомпоновка «входы | элементы | индикаторы». */
+  autoLayout: boolean;
   wireValues?: Record<string, boolean>;
 }
 
 /** Собрать лист (SVG) — нужен и предпросмотру, и экспорту. */
 export function composeSheet(
-  o: Pick<ExportSheetOptions, 'graph' | 'icMap' | 'template' | 'fields' | 'wireValues'>
+  o: Pick<ExportSheetOptions, 'graph' | 'icMap' | 'template' | 'fields' | 'wireValues' | 'autoLayout'>
 ): SheetBuild & { schemeSvg: string } {
   const schemeSvg = buildSchemeSvg(o.graph, o.icMap, {
     wireValues: o.wireValues,
     bare: true,
+    autoLayout: o.autoLayout,
   });
   const sheet = buildSheetSvg({ template: o.template, schemeSvg, fields: o.fields });
   return { ...sheet, schemeSvg };
