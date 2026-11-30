@@ -88,6 +88,20 @@ export interface Wire {
   fromPinId: string;
   toNodeId: string;
   toPinId: string;
+  /**
+   * Отвод от провода. Если задано, провод визуально начинается не на выходном
+   * пине, а в точке t (0..1) на кривой провода tapOf, где рисуется узел-точка.
+   * Электрически ничего не меняется: источник по-прежнему fromNodeId/fromPinId,
+   * поэтому симулятор и анализатор работают как раньше.
+   */
+  tapOf?: string;
+  tapT?: number;
+}
+
+/** Параметры отвода при создании провода (холст -> App). */
+export interface WireTap {
+  wireId: string;
+  t: number;
 }
 
 export interface CircuitGraph {

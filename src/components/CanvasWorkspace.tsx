@@ -7,7 +7,17 @@ import {
   ICDefinition,
   PinDef,
   SimulationResult,
+  Wire,
+  WireTap,
 } from '../types/circuit';
+import {
+  bezierPoint,
+  buildBezierPath,
+  clampTapT,
+  nearestT,
+  Pt,
+  resolveWireEnds,
+} from '../engine/wireGeometry';
 import { NodeRenderer } from './NodeRenderer';
 
 interface Viewport {
@@ -24,6 +34,8 @@ interface ActiveWireDraft {
   startY: number;
   curX: number;
   curY: number;
+  /** Задан, если провод тянется как отвод от другого провода. */
+  tap?: WireTap;
 }
 
 interface SelectionBox {
@@ -48,7 +60,8 @@ export interface CanvasWorkspaceProps {
     fromNodeId: string,
     fromPinId: string,
     toNodeId: string,
-    toPinId: string
+    toPinId: string,
+    tap?: WireTap
   ) => void;
   onDeleteWire: (wireId: string) => void;
   onToggleSwitch: (nodeId: string) => void;
@@ -60,21 +73,6 @@ export interface CanvasWorkspaceProps {
     icId?: string
   ) => void;
   onInspectIC?: (icId: string) => void;
-}
-
-function buildBezierPath(x1: number, y1: number, x2: number, y2: number): string {
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  if (dx >= 10) {
-    const offset = Math.max(44, Math.min(200, dx * 0.5));
-    return `M ${x1} ${y1} C ${x1 + offset} ${y1}, ${x2 - offset} ${y2}, ${x2} ${y2}`;
-  }
-  // Backward / feedback wire loop curve
-  const loopOut = Math.max(64, Math.min(160, Math.abs(dx) * 0.35 + 60));
-  const verticalNudge = Math.abs(dy) < 50 ? (y1 <= y2 ? -55 : 55) : 0;
-  return `M ${x1} ${y1} C ${x1 + loopOut} ${y1 + verticalNudge}, ${x2 - loopOut} ${
-    y2 + verticalNudge
-  }, ${x2} ${y2}`;
 }
 
 export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
@@ -202,16 +200,53 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
       aDir: 'input' | 'output',
       bNodeId: string,
       bPinId: string,
-      bDir: 'input' | 'output'
+      bDir: 'input' | 'output',
+      tap?: WireTap
     ) => {
       if (aNodeId === bNodeId || aDir === bDir) return;
       if (aDir === 'output') {
-        onConnectPins(aNodeId, aPinId, bNodeId, bPinId);
+        onConnectPins(aNodeId, aPinId, bNodeId, bPinId, tap);
       } else {
         onConnectPins(bNodeId, bPinId, aNodeId, aPinId);
       }
     },
     [onConnectPins]
+  );
+
+  // Провода по id и позиции пинов — для вычисления отводов
+  const wiresById = useMemo(() => {
+    const m = new Map<string, Wire>();
+    for (const w of graph.wires) m.set(w.id, w);
+    return m;
+  }, [graph.wires]);
+
+  const pinPos = useCallback(
+    (nodeId: string, pinId: string): Pt | undefined => {
+      const e = pinWorldMap.get(`${nodeId}:${pinId}`);
+      return e ? { x: e.worldX, y: e.worldY } : undefined;
+    },
+    [pinWorldMap]
+  );
+
+  /** Начать отвод от провода в точке t его кривой. */
+  const startBranchDraft = useCallback(
+    (wire: Wire, t: number) => {
+      const ends = resolveWireEnds(wire, wiresById, pinPos);
+      if (!ends) return;
+      const tt = clampTapT(t);
+      const p = bezierPoint(ends.start.x, ends.start.y, ends.end.x, ends.end.y, tt);
+      setWireDraft({
+        nodeId: wire.fromNodeId,
+        pinId: wire.fromPinId,
+        direction: 'output',
+        startX: p.x,
+        startY: p.y,
+        curX: p.x,
+        curY: p.y,
+        tap: { wireId: wire.id, t: tt },
+      });
+    },
+    [pinPos, wiresById]
   );
 
   // Wheel zoom centered at mouse cursor
@@ -335,7 +370,8 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
             wireDraft.direction,
             nodeId,
             pin.id,
-            pin.direction
+            pin.direction,
+            wireDraft.tap
           );
           setWireDraft(null);
           return;
@@ -370,7 +406,8 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
           wireDraft.direction,
           nodeId,
           pin.id,
-          pin.direction
+          pin.direction,
+          wireDraft.tap
         );
         setWireDraft(null);
       }
@@ -459,7 +496,8 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
             wireDraft.direction,
             snapTarget.nodeId,
             snapTarget.pin.id,
-            snapTarget.pin.direction
+            snapTarget.pin.direction,
+            wireDraft.tap
           );
           setWireDraft(null);
         } else if (
@@ -590,19 +628,13 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
         {/* SVG Wire Layer */}
         <svg className="wires-svg-layer">
           {graph.wires.map((wire) => {
-            const from = pinWorldMap.get(`${wire.fromNodeId}:${wire.fromPinId}`);
-            const to = pinWorldMap.get(`${wire.toNodeId}:${wire.toPinId}`);
-            if (!from || !to) return null;
+            const ends = resolveWireEnds(wire, wiresById, pinPos);
+            if (!ends) return null;
 
             const isHigh = Boolean(simulation.wireValues[wire.id]);
             const isOsc = simulation.oscillatingWires.has(wire.id);
             const isSelected = selectedWireId === wire.id;
-            const d = buildBezierPath(
-              from.worldX,
-              from.worldY,
-              to.worldX,
-              to.worldY
-            );
+            const d = buildBezierPath(ends.start.x, ends.start.y, ends.end.x, ends.end.y);
 
             return (
               <g
@@ -612,6 +644,15 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
                 } ${isOsc ? 'oscillating' : ''}`}
                 onPointerDown={(e) => {
                   e.stopPropagation();
+                  if (e.altKey && e.button === 0) {
+                    // Alt + ЛКМ по проводу — потянуть отвод из этой точки
+                    const w = clientToWorld(e.clientX, e.clientY);
+                    startBranchDraft(
+                      wire,
+                      nearestT(ends.start.x, ends.start.y, ends.end.x, ends.end.y, w.x, w.y)
+                    );
+                    return;
+                  }
                   onSelectNodes(new Set(), wire.id);
                 }}
                 onDoubleClick={(e) => {
@@ -623,9 +664,36 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
                 <path d={d} className="wire-hit" />
                 {isHigh && <path d={d} className="wire-glow" />}
                 <path d={d} className="wire-core" />
+                {/* Узел-точка в месте отвода */}
+                {ends.tapped && (
+                  <circle cx={ends.start.x} cy={ends.start.y} r={5} className="wire-junction" />
+                )}
               </g>
             );
           })}
+
+          {/* Ручка отвода на выделенном проводе: потянуть к пину входа */}
+          {(() => {
+            const sel = selectedWireId ? wiresById.get(selectedWireId) : undefined;
+            if (!sel || wireDraft) return null;
+            const ends = resolveWireEnds(sel, wiresById, pinPos);
+            if (!ends) return null;
+            const h = bezierPoint(ends.start.x, ends.start.y, ends.end.x, ends.end.y, 0.5);
+            return (
+              <g
+                className="wire-tap-handle"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  startBranchDraft(sel, 0.5);
+                }}
+              >
+                <title>Потяните к входу другого элемента, чтобы сделать отвод</title>
+                <circle cx={h.x} cy={h.y} r={9} className="wire-tap-handle-ring" />
+                <circle cx={h.x} cy={h.y} r={4.5} className="wire-tap-handle-dot" />
+              </g>
+            );
+          })()}
 
           {/* Active Wire Draft */}
           {wireDraft && (

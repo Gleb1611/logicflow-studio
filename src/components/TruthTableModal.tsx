@@ -76,7 +76,7 @@ export const TruthTableModal: React.FC<TruthTableModalProps> = ({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
-        className="modal-window modal-xl"
+        className="modal-window modal-xl modal-truth"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
@@ -113,21 +113,21 @@ export const TruthTableModal: React.FC<TruthTableModalProps> = ({
                   className={notation === 'math' ? 'active' : ''}
                   onClick={() => setNotation('math')}
                 >
-                  Математическая (¬ ∧ ∨ ⊕)
+                  Математическая <span className="op-glyph">(¬ ∧ ∨ ⊕)</span>
                 </button>
                 <button
                   type="button"
                   className={notation === 'eng' ? 'active' : ''}
                   onClick={() => setNotation('eng')}
                 >
-                  Инженерная (! · + ⊕)
+                  Инженерная <span className="op-glyph">(! · + ⊕)</span>
                 </button>
                 <button
                   type="button"
                   className={notation === 'code' ? 'active' : ''}
                   onClick={() => setNotation('code')}
                 >
-                  Программная (! & | ^)
+                  Программная <span className="op-glyph">(! &amp; | ^)</span>
                 </button>
               </div>
 
@@ -154,6 +154,73 @@ export const TruthTableModal: React.FC<TruthTableModalProps> = ({
               </div>
             </div>
 
+            <div className="truth-split">
+              <div className="truth-col truth-col-table">
+            {/* Truth Table */}
+            <div className="truth-table-wrapper">
+              <table className="truth-table">
+                <thead>
+                  <tr className="group-row">
+                    <th rowSpan={2} className="col-idx">#</th>
+                    <th colSpan={analysis.inputs.length} className="grp grp-in">Входы</th>
+                    <th colSpan={analysis.outputs.length} className="grp grp-out">Выходы</th>
+                    <th rowSpan={2} className="col-action">На схему</th>
+                  </tr>
+                  <tr>
+                    {analysis.inputs.map((inp) => (
+                      <th key={inp.nodeId} className="col-in">
+                        {inp.label}
+                      </th>
+                    ))}
+                    {analysis.outputs.map((out, idx) => (
+                      <th key={out.nodeId} className={`col-out ${idx === 0 ? 'group-start' : ''}`}>
+                        {out.label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {analysis.rows.map((row) => (
+                    <tr key={row.index}>
+                      <td className="col-idx">{row.index}</td>
+                      {row.inputs.map((val, idx) => (
+                        <td key={idx}>
+                          <span className={`bit-chip ${val ? 'one' : 'zero'}`}>
+                            {val ? '1' : '0'}
+                          </span>
+                        </td>
+                      ))}
+                      {row.outputs.map((val, idx) => (
+                        <td key={idx} className={`out-cell ${idx === 0 ? 'group-start' : ''}`}>
+                          <span className={`bit-chip ${val ? 'one-out' : 'zero'}`}>
+                            {val ? '1' : '0'}
+                          </span>
+                        </td>
+                      ))}
+                      <td className="col-action">
+                        <button
+                          type="button"
+                          className="apply-row-btn"
+                          title="Подать эту комбинацию на переключатели схемы"
+                          onClick={() => {
+                            const map: Record<string, boolean> = {};
+                            analysis.inputs.forEach((inp, idx) => {
+                              map[inp.nodeId] = row.inputs[idx];
+                            });
+                            onApplyInputRow(map);
+                            onClose();
+                          }}
+                        >
+                          <Play size={12} /> Подать
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+              </div>
+              <div className="truth-col truth-col-formulas">
             {/* Boolean Expressions per Output */}
             <div className="formulas-grid">
               {analysis.formulas.map((f) => (
@@ -221,64 +288,7 @@ export const TruthTableModal: React.FC<TruthTableModalProps> = ({
               ))}
             </div>
 
-            {/* Truth Table */}
-            <div className="truth-table-wrapper">
-              <table className="truth-table">
-                <thead>
-                  <tr>
-                    <th className="col-idx">#</th>
-                    {analysis.inputs.map((inp) => (
-                      <th key={inp.nodeId} className="col-in">
-                        {inp.label}
-                      </th>
-                    ))}
-                    {analysis.outputs.map((out) => (
-                      <th key={out.nodeId} className="col-out">
-                        {out.label}
-                      </th>
-                    ))}
-                    <th className="col-action">На схему</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {analysis.rows.map((row) => (
-                    <tr key={row.index}>
-                      <td className="col-idx">{row.index}</td>
-                      {row.inputs.map((val, idx) => (
-                        <td key={idx}>
-                          <span className={`bit-chip ${val ? 'one' : 'zero'}`}>
-                            {val ? '1' : '0'}
-                          </span>
-                        </td>
-                      ))}
-                      {row.outputs.map((val, idx) => (
-                        <td key={idx} className="out-cell">
-                          <span className={`bit-chip ${val ? 'one-out' : 'zero'}`}>
-                            {val ? '1' : '0'}
-                          </span>
-                        </td>
-                      ))}
-                      <td className="col-action">
-                        <button
-                          type="button"
-                          className="apply-row-btn"
-                          title="Подать эту комбинацию на переключатели схемы"
-                          onClick={() => {
-                            const map: Record<string, boolean> = {};
-                            analysis.inputs.forEach((inp, idx) => {
-                              map[inp.nodeId] = row.inputs[idx];
-                            });
-                            onApplyInputRow(map);
-                            onClose();
-                          }}
-                        >
-                          <Play size={12} /> Подать
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              </div>
             </div>
           </div>
         )}

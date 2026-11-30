@@ -18,7 +18,7 @@
  */
 import { buildZip } from '../zip';
 import { Rect } from './composeSheet';
-import { esc, num, substituteFields } from './renderTemplate';
+import { esc, fitText, num, substituteFields } from './renderTemplate';
 import { ExportFields, PrintTemplate, TextElement } from './types';
 
 const MM = 1 / 25.4; // мм -> дюймы
@@ -94,6 +94,7 @@ function lineShape(
 function textShape(id: number, el: TextElement, fields: ExportFields, pageH: number): string {
   const content = substituteFields(el.text, fields);
   if (content.trim() === '') return '';
+  const fontMm = fitText(el, fields).fontMm; // тот же кегль, что на картинке
   const horz = el.align === 'left' ? 0 : el.align === 'right' ? 2 : 1;
   const style = (el.bold ? 1 : 0) | (el.italic ? 2 : 0);
   return (
@@ -104,7 +105,7 @@ function textShape(id: number, el: TextElement, fields: ExportFields, pageH: num
     cell('VerticalAlign', 1) +
     `<Section N="Character"><Row IX="0">` +
     cell('Font', 'Times New Roman') +
-    cell('Size', el.fontMm * MM) + cell('Style', style) + `</Row></Section>` +
+    cell('Size', fontMm * MM) + cell('Style', style) + `</Row></Section>` +
     `<Section N="Paragraph"><Row IX="0">${cell('HorzAlign', horz)}</Row></Section>` +
     `<Text>${esc(content)}</Text></Shape>`
   );

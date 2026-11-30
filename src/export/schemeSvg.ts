@@ -21,6 +21,7 @@
 import { CircuitGraph, ICDefinition } from '../types/circuit';
 import { getNodeGeometry } from '../engine/catalog';
 import { getDefinition } from '../library';
+import { buildBezierPath, resolveWireEnds } from '../engine/wireGeometry';
 
 /** Встроенный предохранитель: если кто-то впишет HTML в метку,
  *  он не выполнится и не сломает XML/SVG/Word. */
@@ -105,14 +106,6 @@ export function layoutForReport(graph: CircuitGraph): Map<string, { x: number; y
   return positions;
 }
 
-/** Кривая провода между пинами: горизонтальные касательные, как на холсте. */
-function wirePath(
-  x1: number, y1: number, x2: number, y2: number
-): string {
-  const dx = Math.max(40, Math.abs(x2 - x1) * 0.5);
-  return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
-}
-
 /**
  * Главная функция: граф + состояние -> строка SVG.
  * Возвращается строка (для .svg-файла и для растеризации в PNG).
@@ -173,25 +166,34 @@ export function buildSchemeSvg(
   const Y = (v: number) => v + oy;
 
   // --- 3. Провода (рисуем ПОД корпусами) ---
-  for (const w of graph.wires) {
-    const fromNode = graph.nodes.find((n) => n.id === w.fromNodeId);
-    const toNode = graph.nodes.find((n) => n.id === w.toNodeId);
-    if (!fromNode || !toNode) continue;
-    const gFrom = getNodeGeometry(fromNode, icMap);
-    const gTo = getNodeGeometry(toNode, icMap);
-    const pFrom = gFrom.pins.find((p) => p.id === w.fromPinId);
-    const pTo = gTo.pins.find((p) => p.id === w.toPinId);
-    if (!pFrom || !pTo) continue;
+  // Та же геометрия, что на холсте (engine/wireGeometry): отводы начинаются
+  // в точке на родительском проводе и помечаются узлом-точкой.
+  const wiresById = new Map(graph.wires.map((w) => [w.id, w]));
+  const nodesById = new Map(graph.nodes.map((n) => [n.id, n]));
+  const pinPos = (nodeId: string, pinId: string) => {
+    const node = nodesById.get(nodeId);
+    if (!node) return undefined;
+    const pin = getNodeGeometry(node, icMap).pins.find((p) => p.id === pinId);
+    if (!pin) return undefined;
+    return { x: X(nodeX(node) + pin.x), y: Y(nodeY(node) + pin.y) };
+  };
 
-    const d = wirePath(
-      X(nodeX(fromNode) + pFrom.x), Y(nodeY(fromNode) + pFrom.y),
-      X(nodeX(toNode) + pTo.x), Y(nodeY(toNode) + pTo.y)
-    );
+  const junctions: string[] = [];
+  for (const w of graph.wires) {
+    const ends = resolveWireEnds(w, wiresById, pinPos);
+    if (!ends) continue;
+
+    const d = buildBezierPath(ends.start.x, ends.start.y, ends.end.x, ends.end.y);
     const on = wireValues ? Boolean(wireValues[w.id]) : undefined;
     // Логическая единица — чуть толще (графит), ноль — обычная линия
     const strokeW = on ? 2.4 : 1.8;
     parts.push(`<path d="${d}" fill="none" stroke="#111111" stroke-width="${strokeW}"/>`);
+    if (ends.tapped) {
+      junctions.push(`<circle cx="${ends.start.x}" cy="${ends.start.y}" r="3.4" fill="#111111"/>`);
+    }
   }
+  // точки узлов — поверх всех проводов
+  parts.push(...junctions);
 
   // --- 4. Корпуса элементов ---
   for (const node of graph.nodes) {

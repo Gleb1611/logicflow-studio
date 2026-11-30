@@ -37,7 +37,9 @@ import {
   SavedProject,
   SimulationResult,
   Wire,
+  WireTap,
 } from './types/circuit';
+import { remapWires } from './engine/wireGeometry';
 
 const MAX_HISTORY = 50;
 
@@ -396,7 +398,8 @@ export const App: React.FC = () => {
       fromNodeId: string,
       fromPinId: string,
       toNodeId: string,
-      toPinId: string
+      toPinId: string,
+      tap?: WireTap
     ) => {
       const current = graphRef.current;
       // Each input pin accepts one driving wire (replaces previous wire on same input)
@@ -410,6 +413,19 @@ export const App: React.FC = () => {
         toNodeId,
         toPinId,
       };
+      // Отвод от провода: запоминаем, где на родительском проводе стоит узел.
+      // Родитель должен существовать и иметь тот же источник сигнала.
+      if (tap) {
+        const parent = filteredWires.find((w) => w.id === tap.wireId);
+        if (
+          parent &&
+          parent.fromNodeId === fromNodeId &&
+          parent.fromPinId === fromPinId
+        ) {
+          newWire.tapOf = parent.id;
+          newWire.tapT = tap.t;
+        }
+      }
       evaluateAndCommit(
         { nodes: current.nodes, wires: [...filteredWires, newWire] },
         { recordHistory: true }
@@ -472,18 +488,7 @@ export const App: React.FC = () => {
       });
     }
 
-    const newWires: Wire[] = [];
-    for (const w of current.wires) {
-      if (idRemap.has(w.fromNodeId) && idRemap.has(w.toNodeId)) {
-        newWires.push({
-          id: makeId('wire'),
-          fromNodeId: idRemap.get(w.fromNodeId)!,
-          fromPinId: w.fromPinId,
-          toNodeId: idRemap.get(w.toNodeId)!,
-          toPinId: w.toPinId,
-        });
-      }
-    }
+    const newWires: Wire[] = remapWires(current.wires, idRemap, () => makeId('wire'));
 
     evaluateAndCommit(
       {
@@ -596,15 +601,7 @@ export const App: React.FC = () => {
           remap.set(n.id, id);
           return { ...JSON.parse(JSON.stringify(n)), id, x: n.x + 30, y: n.y + 30 };
         });
-        const pastedWires: Wire[] = clip.wires
-          .filter((w) => remap.has(w.fromNodeId) && remap.has(w.toNodeId))
-          .map((w) => ({
-            id: makeId('wire'),
-            fromNodeId: remap.get(w.fromNodeId)!,
-            fromPinId: w.fromPinId,
-            toNodeId: remap.get(w.toNodeId)!,
-            toPinId: w.toPinId,
-          }));
+        const pastedWires: Wire[] = remapWires(clip.wires, remap, () => makeId('wire'));
         evaluateAndCommit(
           {
             nodes: [...graphRef.current.nodes, ...pastedNodes],

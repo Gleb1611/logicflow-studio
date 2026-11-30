@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { BUILTIN_TEMPLATES } from '../builtinTemplates';
 import { buildSheetSvg, fitScheme, getSchemeArea, parseSvgSize } from '../composeSheet';
 import { defaultFields, paperSizeMm } from '../paper';
-import { esc, substituteFields } from '../renderTemplate';
+import { esc, fitText, substituteFields } from '../renderTemplate';
 import {
   addElement, cloneTemplate, createBlankTemplate, createElement, moveElement,
   resizeToPoint, sanitizeTemplate, snap, usedFieldKeys,
@@ -281,5 +281,34 @@ describe('Расположение элементов на листе', () => {
   it('автокомпоновка раскладывает иначе', () => {
     const [a, b] = boxes(composeSheet({ ...base, autoLayout: true }).schemeSvg);
     expect(b[0] - a[0] === 300 && b[1] - a[1] === 150).toBe(false);
+  });
+});
+
+describe('Подгонка текста под ячейку', () => {
+  const cell = (text: string, w = 60, h = 40, fontMm = 5, bold = true) =>
+    ({ id: 't', kind: 'text', x: 0, y: 0, w, h, text, fontMm, bold, italic: false, align: 'center' } as const);
+
+  it('короткий текст не меняется', () => {
+    const r = fitText(cell('Схема'), { title: '' });
+    expect(r.lines).toEqual(['Схема']);
+    expect(r.fontMm).toBe(5);
+  });
+
+  it('длинное название переносится по словам и помещается в ячейку', () => {
+    const r = fitText(cell('Одноразрядный полный сумматор'), {});
+    expect(r.lines.length).toBeGreaterThan(1);
+    for (const l of r.lines) expect(l.length * r.fontMm * 0.58).toBeLessThan(60);
+    expect(r.lines.length * r.fontMm * 1.2).toBeLessThan(40.01);
+  });
+
+  it('очень длинное слово уменьшает кегль, но не ниже минимума', () => {
+    const r = fitText(cell('Н'.repeat(200), 30, 10), {});
+    expect(r.fontMm).toBeLessThan(5);
+    expect(r.fontMm).toBeGreaterThanOrEqual(1.8);
+  });
+
+  it('в редакторе (без полей) текст не трогается', () => {
+    const r = fitText(cell('{{title}} очень длинный текст токена'), null);
+    expect(r.fontMm).toBe(5);
   });
 });

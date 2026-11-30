@@ -94,6 +94,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <p className="hint-muted">
             Совет: двойной клик по любому проводу на холсте мгновенно удаляет его.
           </p>
+          <p className="hint-muted">
+            Отвод: потяните жёлтую ручку на проводе к входу другого элемента — сигнал разветвится
+            (на проводе появится точка-узел). То же — Alt + ЛКМ с любой точки провода.
+          </p>
         </div>
       </aside>
     );
@@ -347,6 +351,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </li>
             <li>
               <kbd>2× клик</kbd> Удалить проводник
+            </li>
+            <li>
+              <kbd>Alt + ЛКМ по проводу</kbd> Отвод от провода к другому входу
             </li>
             <li>
               <kbd>Колесо</kbd> Масштабирование холста

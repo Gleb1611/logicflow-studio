@@ -32,21 +32,68 @@ export function substituteFields(textValue: string, fields: ExportFields | null)
   return textValue.replace(/\{\{\s*([\w]+)\s*\}\}/g, (_m, key: string) => fields[key] ?? '');
 }
 
-/** Строки текста с уже подставленными полями. */
-export function textLines(el: TextElement, fields: ExportFields | null): string[] {
-  return substituteFields(el.text, fields).split('\n');
+/** Средняя ширина символа Times New Roman в долях кегля (с запасом). */
+const CHAR_W = 0.52;
+const CHAR_W_BOLD = 0.58;
+const MIN_FONT_MM = 1.8;
+
+/**
+ * Текст с подставленными полями, подогнанный под рамку элемента:
+ * длинные строки переносятся по словам, а если и так не помещается
+ * (по ширине или высоте) — кегль уменьшается. Переводы строк автора
+ * шаблона сохраняются. В редакторе (fields = null) подгонки нет —
+ * там показываются исходные токены {{...}} как есть.
+ */
+export function fitText(
+  el: TextElement,
+  fields: ExportFields | null
+): { lines: string[]; fontMm: number } {
+  const raw = substituteFields(el.text, fields).split('\n');
+  if (!fields) return { lines: raw, fontMm: el.fontMm };
+
+  const avail = Math.max(1, el.w - 1.6);
+  const k = el.bold ? CHAR_W_BOLD : CHAR_W;
+  const width = (t: string, f: number) => t.length * f * k;
+
+  let font = el.fontMm;
+  for (let iter = 0; iter < 40; iter++) {
+    const lines: string[] = [];
+    for (const para of raw) {
+      const words = para.split(/\s+/).filter(Boolean);
+      if (words.length === 0) {
+        lines.push('');
+        continue;
+      }
+      let cur = '';
+      for (const w of words) {
+        const t = cur ? `${cur} ${w}` : w;
+        if (!cur || width(t, font) <= avail) cur = t;
+        else {
+          lines.push(cur);
+          cur = w;
+        }
+      }
+      lines.push(cur);
+    }
+    const tooWide = lines.some((l) => width(l, font) > avail + 0.01);
+    const tooTall = lines.length * font * 1.2 > el.h + 0.01;
+    if (!tooWide && !tooTall) return { lines, fontMm: font };
+    if (font <= MIN_FONT_MM) return { lines, fontMm: MIN_FONT_MM };
+    font = Math.max(MIN_FONT_MM, font * 0.92);
+  }
+  return { lines: raw, fontMm: MIN_FONT_MM };
 }
 
 /** Позиции текстового блока: якорь по горизонтали и baseline каждой строки. */
-export function textLayout(el: TextElement, lineCount: number): {
+export function textLayout(el: TextElement, lineCount: number, fontMm = el.fontMm): {
   anchorX: number;
   anchor: 'start' | 'middle' | 'end';
   baselines: number[];
 } {
-  const lineH = el.fontMm * 1.2;
+  const lineH = fontMm * 1.2;
   const blockH = lineCount * lineH;
   const top = el.y + (el.h - blockH) / 2;
-  const baselines = Array.from({ length: lineCount }, (_, i) => top + i * lineH + el.fontMm * 0.9);
+  const baselines = Array.from({ length: lineCount }, (_, i) => top + i * lineH + fontMm * 0.9);
   if (el.align === 'left') return { anchorX: el.x + 0.8, anchor: 'start', baselines };
   if (el.align === 'right') return { anchorX: el.x + el.w - 0.8, anchor: 'end', baselines };
   return { anchorX: el.x + el.w / 2, anchor: 'middle', baselines };
@@ -70,13 +117,13 @@ export function elementToSvg(
         `stroke="#111111" stroke-width="${num(el.strokeMm)}" stroke-linecap="square"/>`
       );
     case 'text': {
-      const lines = textLines(el, fields);
-      const { anchorX, anchor, baselines } = textLayout(el, lines.length);
+      const { lines, fontMm } = fitText(el, fields);
+      const { anchorX, anchor, baselines } = textLayout(el, lines.length, fontMm);
       const tspans = lines
         .map((ln, i) => `<tspan x="${num(anchorX)}" y="${num(baselines[i])}">${esc(ln)}</tspan>`)
         .join('');
       return (
-        `<text text-anchor="${anchor}" font-family="${SHEET_FONT}" font-size="${num(el.fontMm)}" ` +
+        `<text text-anchor="${anchor}" font-family="${SHEET_FONT}" font-size="${num(fontMm)}" ` +
         `font-weight="${el.bold ? 'bold' : 'normal'}" font-style="${el.italic ? 'italic' : 'normal'}" ` +
         `fill="#111111">${tspans}</text>`
       );
