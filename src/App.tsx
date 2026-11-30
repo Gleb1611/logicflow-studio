@@ -189,18 +189,26 @@ export const App: React.FC = () => {
 
   // Persist active workspace & IC library to localStorage
   useEffect(() => {
-    saveActiveWorkspace({
-      id: projectId,
-      name: projectName,
-      updatedAt: new Date().toISOString(),
-      graph,
-      customICs,
-    });
-  }, [customICs, graph, projectId, projectName]);
+    try {
+      saveActiveWorkspace({
+        id: projectId,
+        name: projectName,
+        updatedAt: new Date().toISOString(),
+        graph,
+        customICs,
+      });
+    } catch {
+      showToastMessage('Не удалось сохранить рабочую область в браузере');
+    }
+  }, [customICs, graph, projectId, projectName, showToastMessage]);
 
   useEffect(() => {
-    saveCustomICLibrary(customICs);
-  }, [customICs]);
+    try {
+      saveCustomICLibrary(customICs);
+    } catch {
+      showToastMessage('Не удалось сохранить библиотеку микросхем в браузере');
+    }
+  }, [customICs, showToastMessage]);
 
   // Real-time Clock Pulse Scheduler
   // Какие элементы «тикают» — решает библиотека (флаг tickable):
@@ -696,9 +704,14 @@ export const App: React.FC = () => {
       graph,
       customICs,
     };
-    setProjectId(record.id);
-    setSavedProjects(saveProjectToList(record));
+    try {
+      const projects = saveProjectToList(record);
+      setProjectId(record.id);
+      setSavedProjects(projects);
     showToastMessage(`Проект «${record.name}» сохранён в библиотеку браузера`);
+    } catch {
+      showToastMessage('Не удалось сохранить проект в браузере');
+    }
   };
 
   const handleImportJsonFile = (file: File) => {
@@ -716,6 +729,7 @@ export const App: React.FC = () => {
         );
       }
     };
+    reader.onerror = () => showToastMessage('Ошибка чтения JSON-файла');
     reader.readAsText(file);
   };
 
@@ -910,17 +924,26 @@ export const App: React.FC = () => {
               graph,
               customICs,
             };
-            setProjectId(rec.id);
-            setProjectName(title);
-            setSavedProjects(saveProjectToList(rec));
+            try {
+              const projects = saveProjectToList(rec);
+              setProjectId(rec.id);
+              setProjectName(title);
+              setSavedProjects(projects);
             showToastMessage(`Схема «${title}» сохранена`);
+            } catch {
+              showToastMessage('Не удалось сохранить проект в браузере');
+            }
           }}
           onLoadSavedProject={(proj) =>
             loadFullProjectIntoStudio(proj, `Открыт проект «${proj.name}»`)
           }
-          onDeleteSavedProject={(id) =>
-            setSavedProjects(deleteProjectFromList(id))
-          }
+          onDeleteSavedProject={(id) => {
+            try {
+              setSavedProjects(deleteProjectFromList(id));
+            } catch {
+              showToastMessage('Не удалось удалить проект из браузера');
+            }
+          }}
           onNewBlankProject={() => {
             setProjectId(makeId('proj'));
             setProjectName('Новая логическая схема');

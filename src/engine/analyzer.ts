@@ -26,6 +26,7 @@ export interface TruthTableRow {
 
 export interface OutputFormulaSet {
   outputNodeId: string;
+  outputPinId: string;
   outputLabel: string;
   structural: Record<FormulaNotation, string>;
   sdnf: Record<FormulaNotation, string>;
@@ -645,6 +646,18 @@ export function analyzeCircuit(
       64
     );
 
+    if (sim.oscillating) {
+      return {
+        canBuildTable: false,
+        reason: 'Схема не стабилизируется при некоторых входных значениях. Таблица истинности не построена.',
+        hasSequentialElements,
+        inputs,
+        outputs,
+        rows: [],
+        formulas: [],
+      };
+    }
+
     const outputValues = outputs.map((out) =>
       Boolean(sim.pinValues[out.nodeId]?.[out.pinId])
     );
@@ -713,6 +726,7 @@ export function analyzeCircuit(
 
     return {
       outputNodeId: out.nodeId,
+      outputPinId: out.pinId,
       outputLabel: out.label,
       structural,
       sdnf,

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Check, Copy, Download, Play, Table2, X } from 'lucide-react';
 import { analyzeCircuit, FormulaNotation } from '../engine/analyzer';
 import { CircuitGraph, ICDefinition } from '../types/circuit';
+import { downloadBlob } from '../export/download';
 
 export interface TruthTableModalProps {
   graph: CircuitGraph;
@@ -38,7 +39,7 @@ export const TruthTableModal: React.FC<TruthTableModalProps> = ({
       `### Логические функции выходов`,
       ...analysis.formulas.map(
         (f) =>
-          `- **${f.outputLabel}** (минимизированная ДНФ): \`${f.minimizedDnf[notation]}\`\n  - По схеме: \`${f.structural[notation]}\`\n  - СДНФ: \`${f.sdnf[notation]}\``
+          `- **${f.outputLabel}** (упрощённая ДНФ): \`${f.minimizedDnf[notation]}\`\n  - По схеме: \`${f.structural[notation]}\`\n  - СДНФ: \`${f.sdnf[notation]}\``
       ),
       '',
       `### Таблица истинности`,
@@ -63,14 +64,7 @@ export const TruthTableModal: React.FC<TruthTableModalProps> = ({
     );
     const csv = [headers.join(','), ...rows].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'truth_table.csv';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, 'truth_table.csv');
   };
 
   return (
@@ -173,7 +167,7 @@ export const TruthTableModal: React.FC<TruthTableModalProps> = ({
                       </th>
                     ))}
                     {analysis.outputs.map((out, idx) => (
-                      <th key={out.nodeId} className={`col-out ${idx === 0 ? 'group-start' : ''}`}>
+                      <th key={JSON.stringify([out.nodeId, out.pinId])} className={`col-out ${idx === 0 ? 'group-start' : ''}`}>
                         {out.label}
                       </th>
                     ))}
@@ -224,7 +218,7 @@ export const TruthTableModal: React.FC<TruthTableModalProps> = ({
             {/* Boolean Expressions per Output */}
             <div className="formulas-grid">
               {analysis.formulas.map((f) => (
-                <div key={f.outputNodeId} className="formula-card">
+                <div key={JSON.stringify([f.outputNodeId, f.outputPinId])} className="formula-card">
                   <div className="formula-card-header">
                     <span className="out-var-badge">{f.outputLabel}</span>
                     <span className="formula-subtitle">Аналитические формы выхода</span>
@@ -232,7 +226,7 @@ export const TruthTableModal: React.FC<TruthTableModalProps> = ({
 
                   <div className="formula-row highlight">
                     <div className="formula-lbl">
-                      Минимизированная ДНФ (Квайн — Мак-Класки):
+                      Упрощённая ДНФ:
                     </div>
                     <div className="formula-code-wrap">
                       <code>
@@ -243,13 +237,13 @@ export const TruthTableModal: React.FC<TruthTableModalProps> = ({
                         className="copy-inline-btn"
                         onClick={() =>
                           copyText(
-                            `min_${f.outputNodeId}`,
+                            `min_${JSON.stringify([f.outputNodeId, f.outputPinId])}`,
                             `${f.outputLabel} = ${f.minimizedDnf[notation]}`
                           )
                         }
                         title="Скопировать формулу"
                       >
-                        {copiedKey === `min_${f.outputNodeId}` ? (
+                        {copiedKey === `min_${JSON.stringify([f.outputNodeId, f.outputPinId])}` ? (
                           <Check size={13} />
                         ) : (
                           <Copy size={13} />

@@ -1,5 +1,6 @@
 import { createInitialWorkspace, FULL_ADDER_IC, HALF_ADDER_IC } from '../presets/demoCircuits';
 import { ICDefinition, SavedProject } from '../types/circuit';
+import { downloadBlob } from '../export/download';
 
 const WORKSPACE_KEY = 'logicflow_active_workspace_v1';
 const PROJECTS_KEY = 'logicflow_saved_projects_v1';
@@ -20,11 +21,7 @@ export function loadActiveWorkspace(): SavedProject {
 }
 
 export function saveActiveWorkspace(project: SavedProject): void {
-  try {
-    localStorage.setItem(WORKSPACE_KEY, JSON.stringify(project));
-  } catch {
-    // Ignore storage quota errors cleanly
-  }
+  localStorage.setItem(WORKSPACE_KEY, JSON.stringify(project));
 }
 
 export function loadCustomICLibrary(): ICDefinition[] {
@@ -44,11 +41,7 @@ export function loadCustomICLibrary(): ICDefinition[] {
 }
 
 export function saveCustomICLibrary(ics: ICDefinition[]): void {
-  try {
-    localStorage.setItem(CUSTOM_ICS_KEY, JSON.stringify(ics));
-  } catch {
-    // Ignore quota errors
-  }
+  localStorage.setItem(CUSTOM_ICS_KEY, JSON.stringify(ics));
 }
 
 export function loadSavedProjects(): SavedProject[] {
@@ -76,21 +69,13 @@ export function saveProjectToList(project: SavedProject): SavedProject[] {
   } else {
     next = [updatedRecord, ...existing];
   }
-  try {
-    localStorage.setItem(PROJECTS_KEY, JSON.stringify(next));
-  } catch {
-    // Ignore quota errors
-  }
+  localStorage.setItem(PROJECTS_KEY, JSON.stringify(next));
   return next;
 }
 
 export function deleteProjectFromList(projectId: string): SavedProject[] {
   const next = loadSavedProjects().filter((p) => p.id !== projectId);
-  try {
-    localStorage.setItem(PROJECTS_KEY, JSON.stringify(next));
-  } catch {
-    // Ignore
-  }
+  localStorage.setItem(PROJECTS_KEY, JSON.stringify(next));
   return next;
 }
 
@@ -109,19 +94,12 @@ export function exportProjectJson(project: SavedProject): void {
   const blob = new Blob([JSON.stringify(bundle, null, 2)], {
     type: 'application/json',
   });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
   const safeName =
     project.name
       .trim()
       .replace(/[^a-zA-Zа-яА-ЯёЁ0-9_-]+/g, '_')
       .slice(0, 48) || 'circuit';
-  a.href = url;
-  a.download = `${safeName}.logic.json`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  downloadBlob(blob, `${safeName}.logic.json`);
 }
 
 export function parseImportedProjectJson(rawText: string): SavedProject {
