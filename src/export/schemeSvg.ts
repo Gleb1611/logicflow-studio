@@ -225,7 +225,7 @@ export function buildSchemeSvg(
       // Подпись элемента внутри корпуса (первой строкой)
       const titleY = node.type === 'SEG7' || node.type === 'HEX_DISPLAY' ? y + 16 : y + 18;
       parts.push(
-        `<text x="${cx}" y="${titleY}" text-anchor="middle" font-family="Times New Roman, serif" font-size="13" font-weight="bold" fill="#111111">${esc(node.type.replace('_FF', '-FF').replace('HALF_ADDER', '½SM').replace('FULL_ADDER', 'SM'))}</text>`
+        `<text x="${cx}" y="${titleY}" text-anchor="middle" font-family="Times New Roman, serif" font-size="13" font-weight="bold" fill="#111111">${esc(node.type.replace('_FF', '-FF').replace('HALF_ADDER', '½SM').replace('FULL_ADDER', 'SM').replace('ENCODER', 'CD').replace('DECODER', 'DC'))}</text>`
       );
     }
 
@@ -322,6 +322,8 @@ function subCaption(node: { type: string }): string {
   switch (node.type) {
     case 'HALF_ADDER': return 'S = A⊕B;  Cout = A·B';
     case 'FULL_ADDER': return 'S = A⊕B⊕Cin;  Cout = AB∨AC∨BC';
+    case 'ENCODER': return 'Y0 = I1∨I3;  Y1 = I2∨I3';
+    case 'DECODER': return 'Qi = 1 только на коде A1 A0 = i';
     case 'D_FF': return 'запись по фронту CLK';
     case 'JK_FF': return 'J=K=1 — счётный режим';
     case 'SR_FF': return 'тактируемый уровнем CLK';

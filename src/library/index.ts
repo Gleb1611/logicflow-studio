@@ -40,6 +40,8 @@ import { xorDef } from './components/xor';
 import { xnorDef } from './components/xnor';
 import { halfAdderDef } from './components/half_adder';
 import { fullAdderDef } from './components/full_adder';
+import { encoderDef } from './components/encoder';
+import { decoderDef } from './components/decoder';
 import { srFfDef } from './components/sr_ff';
 import { dFfDef } from './components/d_ff';
 import { jkFfDef } from './components/jk_ff';
@@ -74,6 +76,8 @@ export const LIBRARY: ComponentDefinition[] = [
   // Арифметика
   halfAdderDef,
   fullAdderDef,
+  encoderDef,
+  decoderDef,
 
   // Триггеры и память
   srFfDef,
@@ -157,3 +161,4 @@ export function getObservedPins(
 /* Переэкспорт типов и подписей категорий: остальной код импортирует
  * всё, что касается библиотеки, из этого файла. */
 export * from './types';
+export * from './internalSchemes';

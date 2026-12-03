@@ -9,7 +9,18 @@ import { TruthTableModal } from './components/TruthTableModal';
 import { HelpModal } from './components/HelpModal';
 import { ExportSheetModal } from './components/print/ExportSheetModal';
 import { COMPONENT_CATALOG, getNodeGeometry } from './engine/catalog';
-import { getAutoLabelKind, isTickableType } from './library';
+import {
+  getAutoLabelKind,
+  getDefinition,
+  getInternalScheme,
+  isTickableType,
+} from './library';
+import {
+  collapseExpandedGroup,
+  replaceNodeWithExpandedGroup,
+  seedPinsForExpandedGroup,
+} from './engine/expand';
+import { InternalSchemeModal } from './components/InternalSchemeModal';
 import {
   exportSchemePng,
   exportSchemeSvg,
@@ -131,6 +142,8 @@ export const App: React.FC = () => {
     undefined
   );
   const [showCreateICModal, setShowCreateICModal] = useState<boolean>(false);
+  // Какой элемент сейчас раскрыт в окне «Внутренняя схема» (id узла на холсте)
+  const [internalViewNodeId, setInternalViewNodeId] = useState<string | null>(null);
   const [showProjectsModal, setShowProjectsModal] = useState<boolean>(false);
   const [savedProjects, setSavedProjects] = useState<SavedProject[]>(() =>
     loadSavedProjects()
@@ -181,7 +194,13 @@ export const App: React.FC = () => {
   const evaluateAndCommit = useCallback(
     (
       nextGraph: CircuitGraph,
-      options?: { recordHistory?: boolean; beforeGraph?: CircuitGraph; coldStart?: boolean }
+      options?: {
+        recordHistory?: boolean;
+        beforeGraph?: CircuitGraph;
+        coldStart?: boolean;
+        /** Стартовые значения пинов для новых узлов (перенос состояния при развёртке). */
+        seedPins?: Record<string, Record<string, boolean>>;
+      }
     ) => {
       if (options?.recordHistory) {
         const snapshot = options.beforeGraph ?? graphRef.current;
@@ -192,7 +211,9 @@ export const App: React.FC = () => {
       const sim = simulateCircuit(
         nextGraph,
         icMapRef.current,
-        options?.coldStart ? undefined : prevPinsRef.current
+        options?.coldStart
+          ? undefined
+          : { ...prevPinsRef.current, ...options?.seedPins }
       );
       prevPinsRef.current = sim.pinValues;
 
@@ -512,6 +533,8 @@ export const App: React.FC = () => {
         id: newId,
         x: n.x + 30,
         y: n.y + 30,
+        // копия вентилей развёрнутого элемента — уже отдельная схема, не часть группы
+        expandGroup: undefined,
       });
     }
 
@@ -626,7 +649,8 @@ export const App: React.FC = () => {
         const pastedNodes: CircuitNode[] = clip.nodes.map((n) => {
           const id = makeId('node');
           remap.set(n.id, id);
-          return { ...JSON.parse(JSON.stringify(n)), id, x: n.x + 30, y: n.y + 30 };
+          // вставленные вентили развёрнутого элемента — отдельная схема, не часть группы
+          return { ...JSON.parse(JSON.stringify(n)), id, x: n.x + 30, y: n.y + 30, expandGroup: undefined };
         });
         const pastedWires: Wire[] = remapWires(clip.wires, remap, () => makeId('wire'));
         evaluateAndCommit(
@@ -713,6 +737,78 @@ export const App: React.FC = () => {
       );
     },
     [customICs, loadFullProjectIntoStudio]
+  );
+
+  /**
+   * Заменить раскрытый элемент на холсте группой базовых вентилей.
+   * Внешние провода сохраняются (перекидываются на вентили), действие
+   * попадает в историю — его можно отменить.
+   */
+  const handleExpandInternalView = useCallback(() => {
+    const current = graphRef.current;
+    const target = current.nodes.find((n) => n.id === internalViewNodeId);
+    const scheme = target ? getInternalScheme(target.type) : undefined;
+    if (target && scheme) {
+      const nextGraph = replaceNodeWithExpandedGroup(current, target, scheme, makeId);
+      // Состояние элемента (например, Q триггера) переходит к вентилям
+      const seedPins = seedPinsForExpandedGroup(
+        nextGraph,
+        scheme,
+        prevPinsRef.current?.[target.id] ?? {}
+      );
+      evaluateAndCommit(nextGraph, { recordHistory: true, seedPins });
+      // Новые вентили — те, кого не было в старом графе: выделяем их
+      const oldIds = new Set(current.nodes.map((n) => n.id));
+      setSelectedNodeIds(
+        new Set(nextGraph.nodes.filter((n) => !oldIds.has(n.id)).map((n) => n.id))
+      );
+      setSelectedWireId(null);
+      showToastMessage(
+        `Элемент заменён вентилями: ${scheme.formula}. Свернуть обратно: выделите любой вентиль → «Свернуть в элемент».`
+      );
+    }
+    setInternalViewNodeId(null);
+  }, [evaluateAndCommit, internalViewNodeId, showToastMessage]);
+
+  /** Свернуть группу вентилей (любой её вентиль) обратно в элемент. */
+  const handleCollapseExpandedGroup = useCallback(
+    (nodeId: string) => {
+      const current = graphRef.current;
+      // Для триггера: его состояние Q берём с выходного вентиля группы,
+      // чтобы после свёртки он не «откатился» к состоянию на момент развёртки
+      const groupNode = current.nodes.find((n) => n.id === nodeId);
+      const scheme = groupNode ? getInternalScheme(groupNode.expandGroup?.origin.type ?? '') : undefined;
+      const qGateId = scheme?.outputs.find((o) => o.pinId === 'q')?.nodeId;
+      const qGateNode = current.nodes.find((n) => n.expandGroup?.gateId === qGateId && n.expandGroup?.id === groupNode?.expandGroup?.id);
+      const qValue = qGateNode ? prevPinsRef.current?.[qGateNode.id]?.out : undefined;
+
+      let nextGraph = collapseExpandedGroup(current, nodeId);
+      if (!nextGraph) return;
+      const originId = groupNode!.expandGroup!.origin.id;
+      if (qValue !== undefined) {
+        // Предыдущий уровень такта — с провода на ножке C, иначе после
+        // свёртки элемент «увидит» ложный фронт и переключится
+        const clkWire = nextGraph.wires.find((w) => w.toNodeId === originId && w.toPinId === 'clk');
+        const clkLevel = clkWire && prevPinsRef.current?.[clkWire.fromNodeId]?.[clkWire.fromPinId];
+        nextGraph = {
+          ...nextGraph,
+          nodes: nextGraph.nodes.map((n) =>
+            n.id === originId
+              ? { ...n, state: { ...n.state, value: Boolean(qValue), prevClk: Boolean(clkLevel) } }
+              : n
+          ),
+        };
+      }
+      const restored = nextGraph.nodes.find(
+        (n) => !current.nodes.some((old) => old.id === n.id)
+      );
+      evaluateAndCommit(nextGraph, { recordHistory: true });
+      setSelectedNodeIds(restored ? new Set([restored.id]) : new Set());
+      setSelectedWireId(null);
+      const def = restored ? getDefinition(restored.type) : undefined;
+      showToastMessage(`Схема свёрнута в элемент «${def?.shortLabel ?? restored?.type ?? ''}»`);
+    },
+    [evaluateAndCommit, showToastMessage]
   );
 
   const handleQuickSave = () => {
@@ -857,6 +953,7 @@ export const App: React.FC = () => {
           onButtonPress={handleButtonPress}
           onDropCatalogItem={handleDropCatalogItem}
           onInspectIC={handleInspectIC}
+          onInspectInternal={setInternalViewNodeId}
         />
 
         <InspectorPanel
@@ -870,12 +967,26 @@ export const App: React.FC = () => {
           onDuplicateSelection={handleDuplicateSelection}
           onOpenCreateICFromSelection={() => setShowCreateICModal(true)}
           onInspectIC={handleInspectIC}
+          onInspectInternal={setInternalViewNodeId}
+          onCollapseExpandedGroup={handleCollapseExpandedGroup}
           onOpenHelpFor={(type) => {
             setHelpFocusType(type);
             setShowHelpModal(true);
           }}
         />
       </main>
+
+      {internalViewNodeId !== null && (
+        <InternalSchemeModal
+          type={
+            // элемент могли удалить, пока окно открыто — тогда окно просто закрывается
+            graph.nodes.find((n) => n.id === internalViewNodeId)?.type ?? ''
+          }
+          pinValues={simulation.pinValues[internalViewNodeId ?? '']}
+          onExpand={handleExpandInternalView}
+          onClose={() => setInternalViewNodeId(null)}
+        />
+      )}
 
       {showHelpModal && (
         <HelpModal

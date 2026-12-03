@@ -1,7 +1,7 @@
 import React from 'react';
-import { BookOpen, Copy, Cpu, ExternalLink, Info, Sliders, Trash2 } from 'lucide-react';
+import { BookOpen, Copy, Cpu, ExternalLink, Info, Network, Package, Sliders, Trash2 } from 'lucide-react';
 import { getNodeGeometry } from '../engine/catalog';
-import { getDefinition } from '../library';
+import { getDefinition, getInternalScheme } from '../library';
 import {
   CircuitGraph,
   CircuitNode,
@@ -22,6 +22,10 @@ export interface InspectorPanelProps {
   onDuplicateSelection: () => void;
   onOpenCreateICFromSelection: () => void;
   onInspectIC: (icId: string) => void;
+  /** Показать внутреннюю схему элемента на базовых вентилях. */
+  onInspectInternal?: (nodeId: string) => void;
+  /** Свернуть группу вентилей обратно в элемент (nodeId — любой вентиль группы). */
+  onCollapseExpandedGroup?: (nodeId: string) => void;
   /** Открыть справочник на описании этого типа элемента. */
   onOpenHelpFor?: (type: string) => void;
 }
@@ -47,6 +51,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onDuplicateSelection,
   onOpenCreateICFromSelection,
   onInspectIC,
+  onInspectInternal,
+  onCollapseExpandedGroup,
   onOpenHelpFor,
 }) => {
   const selectedNodes = graph.nodes.filter((n) => selectedNodeIds.has(n.id));
@@ -104,6 +110,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   }
 
   if (selectedNodes.length > 1) {
+    // Если в выделение попал вентиль из развёрнутого элемента —
+    // всю его группу можно свернуть обратно одним нажатием
+    const expandedNode = selectedNodes.find((n) => n.expandGroup);
+
     return (
       <aside className="inspector-panel">
         <div className="inspector-header">
@@ -117,6 +127,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             микросхему.
           </p>
           <div className="inspector-actions-stack">
+            {expandedNode && onCollapseExpandedGroup && (
+              <button
+                type="button"
+                className="btn-primary full-w"
+                onClick={() => onCollapseExpandedGroup(expandedNode.id)}
+                title="Вентили, полученные развёрткой, снова собираются в один элемент"
+              >
+                <Package size={14} /> Свернуть в элемент «
+                {getDefinition(expandedNode.expandGroup!.origin.type)?.shortLabel ??
+                  expandedNode.expandGroup!.origin.type}
+                »
+              </button>
+            )}
             <button
               type="button"
               className="btn-primary full-w"
@@ -294,6 +317,29 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 title="Принцип работы, таблица истинности и видео по этому элементу"
               >
                 <BookOpen size={14} /> Справка по элементу
+              </button>
+            )}
+            {node.expandGroup && onCollapseExpandedGroup && (
+              <button
+                type="button"
+                className="btn-secondary full-w"
+                onClick={() => onCollapseExpandedGroup(node.id)}
+                title="Вентили, полученные развёрткой, снова собираются в один элемент"
+              >
+                <Package size={14} /> Свернуть в элемент «
+                {getDefinition(node.expandGroup.origin.type)?.shortLabel ??
+                  node.expandGroup.origin.type}
+                »
+              </button>
+            )}
+            {onInspectInternal && getInternalScheme(node.type) && (
+              <button
+                type="button"
+                className="btn-secondary full-w"
+                onClick={() => onInspectInternal(node.id)}
+                title="Из каких базовых вентилей собран элемент (двойной клик по нему — то же самое)"
+              >
+                <Network size={14} /> Показать внутреннюю схему (развернуть)
               </button>
             )}
             {node.type === 'CUSTOM_IC' && node.icId && (

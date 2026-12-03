@@ -16,7 +16,7 @@
 import React from 'react';
 import { getNodeGeometry } from '../engine/catalog';
 import { CircuitNode, ICDefinition, PinDef } from '../types/circuit';
-import { getDefinition, RenderContext } from '../library';
+import { getDefinition, getInternalScheme, RenderContext } from '../library';
 
 export interface NodeRendererProps {
   node: CircuitNode;
@@ -40,6 +40,8 @@ export interface NodeRendererProps {
   ) => void;
   onPinHover: (key: string | null) => void;
   onInspectIC?: (icId: string) => void;
+  /** Двойной клик по элементу, у которого есть внутренняя схема на вентилях. */
+  onInspectInternal?: (nodeId: string) => void;
 }
 
 export const NodeRenderer: React.FC<NodeRendererProps> = React.memo(
@@ -57,6 +59,7 @@ export const NodeRenderer: React.FC<NodeRendererProps> = React.memo(
     onPinPointerUp,
     onPinHover,
     onInspectIC,
+    onInspectInternal,
   }) => {
     const geom = getNodeGeometry(node, icMap);
     const { width, height, pins } = geom;
@@ -95,6 +98,17 @@ export const NodeRenderer: React.FC<NodeRendererProps> = React.memo(
           height: freeSize ? 'auto' : height,
         }}
         onPointerDown={(e) => onNodePointerDown(e, node.id)}
+        // Подсказка: вентиль получен развёрткой элемента (можно свернуть обратно)
+        title={
+          node.expandGroup
+            ? `Развёрнут из элемента «${getDefinition(node.expandGroup.origin.type)?.name ?? node.expandGroup.origin.type}». Чтобы свернуть обратно — выделите и нажмите «Свернуть в элемент» в инспекторе.`
+            : undefined
+        }
+        // Двойной клик по «чёрному ящику» (сумматор, шифратор…) — показать его внутреннюю схему
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          if (onInspectInternal && getInternalScheme(node.type)) onInspectInternal(node.id);
+        }}
       >
         {/* Лицо элемента — из его файла в библиотеке */}
         {Body ? <Body {...renderCtx} /> : (

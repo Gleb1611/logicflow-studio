@@ -73,6 +73,7 @@ export interface CanvasWorkspaceProps {
     icId?: string
   ) => void;
   onInspectIC?: (icId: string) => void;
+  onInspectInternal?: (nodeId: string) => void;
 }
 
 export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
@@ -92,6 +93,7 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
   onButtonPress,
   onDropCatalogItem,
   onInspectIC,
+  onInspectInternal,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState<Viewport>({ x: 40, y: 24, zoom: 1 });
@@ -746,6 +748,7 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
             onPinPointerUp={handlePinPointerUp}
             onPinHover={setHoveredPinKey}
             onInspectIC={onInspectIC}
+            onInspectInternal={onInspectInternal}
           />
         ))}
       </div>

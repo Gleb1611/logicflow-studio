@@ -20,6 +20,8 @@ export type ComponentType =
   | FlipFlopType
   | 'HALF_ADDER'
   | 'FULL_ADDER'
+  | 'ENCODER'
+  | 'DECODER'
   | 'LED'
   | 'SEG7'
   | 'HEX_DISPLAY'
@@ -72,12 +74,28 @@ export interface NodeRuntimeState {
   subcircuit?: SubcircuitRuntimeState;
 }
 
+/**
+ * Метка на вентилях, которые получились кнопкой «Заменить на холсте
+ * вентилями». Хранит исходный элемент, чтобы группу можно было свернуть
+ * обратно в «чёрный ящик».
+ */
+export interface ExpandedGroupRef {
+  /** Общий id группы (одинаковый у всех её вентилей). */
+  id: string;
+  /** Каким элемент был до развёртки (тип, свойства, подпись). */
+  origin: CircuitNode;
+  /** Внутренний id вентиля в схеме (какой именно это вентиль элемента). */
+  gateId: string;
+}
+
 export interface CircuitNode {
   id: string;
   type: ComponentType;
   x: number;
   y: number;
   icId?: string;
+  /** Вентиль входит в развёрнутую схему элемента (см. collapseExpandedGroup). */
+  expandGroup?: ExpandedGroupRef;
   properties: NodeProperties;
   state?: NodeRuntimeState;
 }
