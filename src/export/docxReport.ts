@@ -4,18 +4,21 @@
  * ============================================================================
  *  Требование научрука: «экспорт для печати или для отчёта, чтобы лабораторную
  *  сделать полегче». Эта функция собирает ГОТОВЫЙ документ Word из текущей
- *  схемы: титульная шапка, чертёж схемы (вставка EMF-совместимым способом —
- *  через PNG), таблица истинности, формулы (СДНФ/СКНФ/минимизация).
- *  Открываешь файл — переписываешь пару строк под свой вариант — лаба готова.
+ *  схемы: титульный лист, чертёж схемы (вставка картинкой PNG), перечень
+ *  элементов, теоретические сведения, таблица истинности, формулы
+ *  (СДНФ/СКНФ/минимизация). Оформление — как в курсовых и лабораторных:
+ *  Times New Roman 14 пт, полуторный интервал, абзацный отступ,
+ *  таблицы в тонкую сетку.
  *
  *  КАК ЭТО РАБОТАЕТ (легко объяснить на защите):
  *  .docx — это ZIP-архив с XML-файлами по стандарту Office Open XML:
  *    [Content_Types].xml — список типов частей;
  *    _rels/.rels          — связи корня (где главный документ);
  *    word/document.xml    — сам текст документа;
+ *    word/styles.xml      — шрифт и интервал по умолчанию для всего документа;
  *    word/media/scheme.png— наш чертёж;
- *    word/_rels/document.xml.rels — связи документа (ссылка на картинку).
- *  Мы собираем эти 5 файлов сами (без библиотек) и упаковываем своим
+ *    word/_rels/document.xml.rels — связи документа (стили, картинка).
+ *  Мы собираем эти части сами (без библиотек) и упаковываем своим
  *  мини-ZIP (zip.ts). Формат по-настоящему открывается в Word/LibreOffice.
  * ============================================================================
  */
@@ -31,59 +34,122 @@ function x(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
-/** Перевод строки в набор w:p (абзац Word). */
-function p(text: string, opts: { bold?: boolean; center?: boolean; size?: number } = {}): string {
-  const { bold, center, size } = opts;
-  const rPr = `<w:rPr>${bold ? '<w:b/>' : ''}${size ? `<w:sz w:val="${size}"/>` : ''}</w:rPr>`;
-  const jc = center ? '<w:jc w:val="center"/>' : '';
+/* --- Оформление по стандарту курсовых/лабораторных работ --- */
+/** Ширина текста на странице (A4 − поля 30 мм слева и 15 мм справа), твипы (1/20 пт). */
+const TEXT_WIDTH_TWIPS = 9355;
+/** Абзацный отступ первой строки — 1,25 см. */
+const FIRST_LINE_INDENT = 709;
+/** Кегль в таблицах — 12 пт (в таблицах допускается мельче основного текста). */
+const TABLE_FONT_HALF_POINTS = 24;
+
+/** Абзац Word. */
+function p(
+  text: string,
+  opts: {
+    bold?: boolean;
+    center?: boolean;
+    /** Кегль в полупунктах (28 = 14 пт). */
+    size?: number;
+    /** Абзацный отступ + выравнивание по ширине (основной текст). */
+    indent?: boolean;
+    /** Не отрывать абзац от следующего (заголовки, подписи). */
+    keepNext?: boolean;
+  } = {}
+): string {
+  const { bold, center, size, indent, keepNext } = opts;
+  const sizeXml = size ? `<w:sz w:val="${size}"/><w:szCs w:val="${size}"/>` : '';
+  const runProps = `<w:rPr>${bold ? '<w:b/>' : ''}${sizeXml}</w:rPr>`;
+  const paraProps =
+    (center ? '<w:jc w:val="center"/>' : '') +
+    (indent ? `<w:ind w:firstLine="${FIRST_LINE_INDENT}"/><w:jc w:val="both"/>` : '') +
+    (keepNext ? '<w:keepNext/>' : '');
   return (
-    `<w:p><w:pPr>${jc}<w:rPr>${bold ? '<w:b/>' : ''}</w:rPr></w:pPr>` +
-    `<w:r>${rPr}<w:t xml:space="preserve">${x(text)}</w:t></w:r></w:p>`
+    `<w:p><w:pPr>${paraProps}</w:pPr>` +
+    `<w:r>${runProps}<w:t xml:space="preserve">${x(text)}</w:t></w:r></w:p>`
   );
 }
 
 /** Пустой абзац-отступ. */
 const gap = () => '<w:p/>';
 
-/** Таблица истинности как таблица Word. */
+/** Разрыв страницы. */
+const pageBreak = () => '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+
+/** Заголовок раздела: полужирный, по центру, не в конце страницы.
+ *  outlineLvl — уровень заголовка: по нему Word строит оглавление. */
+function heading(text: string, level: number): string {
+  return (
+    `<w:p><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="120"/><w:jc w:val="center"/>` +
+    `<w:outlineLvl w:val="${level - 1}"/></w:pPr>` +
+    `<w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${x(text)}</w:t></w:r></w:p>`
+  );
+}
+
+/** Ячейка таблицы. */
+function tableCell(text: string, widthTwips: number, opts: { header?: boolean; alignLeft?: boolean } = {}): string {
+  const bold = opts.header ? '<w:b/>' : '';
+  return (
+    `<w:tc><w:tcPr><w:tcW w:w="${widthTwips}" w:type="dxa"/><w:vAlign w:val="center"/>` +
+    (opts.header ? '<w:shd w:val="clear" w:fill="E8EAF6"/>' : '') +
+    `</w:tcPr>` +
+    `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>` +
+    `<w:jc w:val="${opts.alignLeft && !opts.header ? 'left' : 'center'}"/></w:pPr>` +
+    `<w:r><w:rPr>${bold}<w:sz w:val="${TABLE_FONT_HALF_POINTS}"/><w:szCs w:val="${TABLE_FONT_HALF_POINTS}"/></w:rPr>` +
+    `<w:t xml:space="preserve">${x(text)}</w:t></w:r></w:p></w:tc>`
+  );
+}
+
+/** Таблица Word: тонкая чёрная сетка одинаковой толщины, ровно по ширине
+ *  текста, строки не разрываются между страницами, шапка повторяется. */
+function wordTable(
+  head: string[],
+  rows: string[][],
+  /** Ширины столбцов в твипах; без них — поровну. */
+  widths?: number[],
+  /** Номер столбца, который выравнивать влево (остальные — по центру). */
+  leftColumn: number = -1
+): string {
+  const columnWidths = widths ?? head.map(() => Math.floor(TEXT_WIDTH_TWIPS / head.length));
+  const totalWidth = columnWidths.reduce((sum, w) => sum + w, 0);
+  const border = (edge: string) => `<w:${edge} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`;
+  const bodyRow = (cells: string[]) =>
+    `<w:tr><w:trPr><w:cantSplit/></w:trPr>` +
+    cells.map((v, i) => tableCell(v, columnWidths[i], { alignLeft: i === leftColumn })).join('') +
+    `</w:tr>`;
+  return (
+    `<w:tbl><w:tblPr><w:tblW w:w="${totalWidth}" w:type="dxa"/><w:jc w:val="center"/>` +
+    `<w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(border).join('')}</w:tblBorders>` +
+    `<w:tblLayout w:type="fixed"/>` +
+    `<w:tblCellMar><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar>` +
+    `</w:tblPr><w:tblGrid>${columnWidths.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>` +
+    `<w:tr><w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>` +
+    head.map((h, i) => tableCell(h, columnWidths[i], { header: true })).join('') +
+    `</w:tr>` +
+    rows.map(bodyRow).join('') +
+    `</w:tbl>`
+  );
+}
+
+/** Поровну разделить остаток ширины между столбцами. */
+function evenWidths(head: string[], firstWidth: number): number[] {
+  const restWidth = Math.floor((TEXT_WIDTH_TWIPS - firstWidth) / Math.max(head.length - 1, 1));
+  return [firstWidth, ...head.slice(1).map(() => restWidth)];
+}
+
+/** Таблица истинности как таблица Word: узкий столбец «№». */
 function truthTable(analysis: CircuitAnalysis): string {
-  const nIn = analysis.inputs.length;
-  const nOut = analysis.outputs.length;
-  const head = ['№', ...analysis.inputs.map((i) => i.label),
-                ...analysis.outputs.map((o) => o.label)];
+  const head = ['№', ...analysis.inputs.map((i) => i.label), ...analysis.outputs.map((o) => o.label)];
+  const rows = analysis.rows.map((row) => [
+    String(row.index),
+    ...row.inputs.map((v) => (v ? '1' : '0')),
+    ...row.outputs.map((v) => (v ? '1' : '0')),
+  ]);
+  return wordTable(head, rows, evenWidths(head, 800));
+}
 
-  let cells = '';
-  for (const h of head) {
-    cells += (
-      `<w:tc><w:tcPr><w:shd w:val="clear" w:fill="E8EAF6"/></w:tcPr>` +
-      `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/></w:rPr>` +
-      `<w:t>${x(h)}</w:t></w:r></w:p></w:tc>`
-    );
-  }
-  let table =
-    `<w:tbl><w:tblPr><w:tblBorders>` +
-    ['top','left','bottom','right','insideH','insideV']
-      .map((e) => `<w:${e} w:val="single" w:sz="4" w:color="444444"/>`)
-      .join('') +
-    `</w:tblBorders></w:tblPr><w:tr>${cells}</w:tr>`;
-
-  for (const row of analysis.rows) {
-    const vals = [
-      String(row.index),
-      ...row.inputs.map((v) => (v ? '1' : '0')),
-      ...row.outputs.map((v) => (v ? '1' : '0')),
-    ];
-    table += '<w:tr>';
-    for (const v of vals) {
-      table +=
-        `<w:tc><w:p><w:pPr><w:jc w:val="center"/></w:pPr>` +
-        `<w:r><w:t>${v}</w:t></w:r></w:p></w:tc>`;
-    }
-    table += '</w:tr>';
-  }
-  table += '</w:tbl>';
-  void nIn; void nOut;
-  return table;
+/** Таблица из справки элемента (таблица истинности / переходов). */
+function helpTable(columns: string[], rows: string[][]): string {
+  return wordTable(columns, rows, evenWidths(columns, 1600), 0);
 }
 
 /** Вставка картинки: relationship id + размеры в EMU.
@@ -93,7 +159,7 @@ function image(relId: string, pxW: number, pxH: number): string {
   const widthEmu = 16 * 360000; // 16 см
   const heightEmu = Math.round((pxH / Math.max(pxW, 1)) * widthEmu);
   return (
-    `<w:p><w:pPr><w:jc w:val="center"/></w:pPr>` +
+    `<w:p><w:pPr><w:keepNext/><w:jc w:val="center"/></w:pPr>` +
     `<w:r><w:drawing>` +
     `<wp:inline distT="0" distB="0" distL="0" distR="0">` +
     `<wp:extent cx="${widthEmu}" cy="${heightEmu}"/>` +
@@ -108,6 +174,16 @@ function image(relId: string, pxW: number, pxH: number): string {
     `</pic:pic></a:graphicData></a:graphic>` +
     `</wp:inline></w:drawing></w:r></w:p>`
   );
+}
+
+/** Сведения об одном элементе для раздела «Теоретические сведения». */
+export interface TheorySection {
+  /** Название элемента (заголовок подраздела). */
+  name: string;
+  /** Абзацы: принцип работы, реализуемые функции, устройство на вентилях. */
+  paragraphs: string[];
+  /** Таблица истинности / переходов из справки элемента. */
+  table?: { columns: string[]; rows: string[][] };
 }
 
 export interface DocxReportParams {
@@ -125,63 +201,90 @@ export interface DocxReportParams {
   analysis: CircuitAnalysis | null;
   /** Список элементов схемы для перечня. */
   componentList: { type: string; label: string; count: number }[];
+  /** Теория по сложным элементам схемы (по одному разделу на тип элемента). */
+  theorySections?: TheorySection[];
 }
 
 /** Собрать .docx (Uint8Array) — готовый файл для Word. */
 export function buildDocxReport(params: DocxReportParams): Uint8Array {
   const {
     projectName, studentName, groupName,
-    schemeSvg, schemeWidthPx, schemeHeightPx,
-    schemePngBase64, analysis, componentList,
+    schemeWidthPx, schemeHeightPx,
+    schemePngBase64, analysis, componentList, theorySections = [],
   } = params;
-  void schemeSvg;
 
-  // ---- 1. Текст документа ----
   const doc: string[] = [];
+
+  // ---- Титульный лист ----
+  doc.push(gap(), gap(), gap(), gap());
   doc.push(p('ОТЧЁТ', { bold: true, center: true, size: 32 }));
-  doc.push(p('по лабораторной работе по дисциплине'));
+  doc.push(p('по лабораторной работе по дисциплине', { center: true }));
   doc.push(p('«ЭВМ, периферийные устройства и контроллеры»', { center: true }));
   doc.push(gap());
-  doc.push(p(`Тема работы: ${projectName}`, { bold: true }));
-  if (studentName) doc.push(p(`Выполнил: студент ${groupName ? `группы ${groupName} ` : ''}${studentName}`));
-  doc.push(gap());
+  doc.push(p(`Тема работы: ${projectName}`, { bold: true, center: true }));
+  doc.push(gap(), gap(), gap(), gap(), gap(), gap());
+  if (studentName) {
+    doc.push(p(`Выполнил: студент ${groupName ? `группы ${groupName} ` : ''}${studentName}`));
+  }
+  doc.push(p('Проверил: ______________________'));
+  doc.push(gap(), gap(), gap());
+  doc.push(p(String(new Date().getFullYear()), { center: true }));
+  doc.push(pageBreak());
 
-  doc.push(p('1 Принципиальная схема', { bold: true }));
+  // ---- 1. Принципиальная схема ----
+  doc.push(heading('1 Принципиальная схема', 1));
   doc.push(p('Схема собрана в веб-сервисе LogicFlow Studio (аналог Logic.ly / NI Multisim). '
-    + 'Элементы соединены проводниками; логический уровень подсвечен толщиной линии.', {}));
+    + 'Элементы соединены проводниками; логический уровень подсвечен толщиной линии.', { indent: true }));
 
-  // Картинка схемы (relationship rId1 -> media/scheme.png)
-  doc.push(image('rId1', schemeWidthPx, schemeHeightPx));
+  // Картинка схемы (relationship rId2 -> media/scheme.png)
+  doc.push(image('rId2', schemeWidthPx, schemeHeightPx));
   doc.push(p('Рисунок 1 — Принципиальная схема устройства', { center: true }));
   doc.push(gap());
 
-  doc.push(p('2 Перечень элементов', { bold: true }));
-  for (const c of componentList) {
-    doc.push(p(`— ${c.type} — ${c.count} шт.`));
-  }
+  // ---- 2. Перечень элементов ----
+  doc.push(heading('2 Перечень элементов', 1));
+  doc.push(wordTable(
+    ['№', 'Элемент', 'Кол-во, шт.'],
+    componentList.map((c, i) => [String(i + 1), c.type, String(c.count)]),
+    [800, TEXT_WIDTH_TWIPS - 800 - 2000, 2000],
+    1
+  ));
   doc.push(gap());
 
+  // ---- 3. Теоретические сведения (каждый элемент — один раз) ----
+  if (theorySections.length > 0) {
+    doc.push(heading('3 Теоретические сведения', 1));
+    theorySections.forEach((section, i) => {
+      doc.push(heading(`3.${i + 1} ${section.name}`, 2));
+      for (const paragraph of section.paragraphs) doc.push(p(paragraph, { indent: true }));
+      if (section.table) doc.push(helpTable(section.table.columns, section.table.rows));
+    });
+    doc.push(gap());
+  }
+
+  // ---- Таблица истинности и формулы (номера сдвигаются, если есть теория) ----
+  const truthNumber = theorySections.length > 0 ? 4 : 3;
   if (analysis && analysis.canBuildTable) {
-    doc.push(p('3 Таблица истинности', { bold: true }));
+    doc.push(heading(`${truthNumber} Таблица истинности`, 1));
     doc.push(truthTable(analysis));
     doc.push(gap());
 
-    doc.push(p('4 Аналитические формы выходных функций', { bold: true }));
+    doc.push(heading(`${truthNumber + 1} Аналитические формы выходных функций`, 1));
     for (const f of analysis.formulas) {
-      doc.push(p(`Выход ${f.outputLabel}:`, { bold: true }));
-      doc.push(p(`СДНФ: ${f.sdnf.eng}`));
-      doc.push(p(`СКНФ: ${f.sknf.eng}`));
-      doc.push(p(`Минимизированная ДНФ (Квайн — Мак-Класки): ${f.minimizedDnf.eng}`));
+      doc.push(p(`Выход ${f.outputLabel}:`, { bold: true, keepNext: true }));
+      doc.push(p(`СДНФ: ${f.sdnf.eng}`, { indent: true }));
+      doc.push(p(`СКНФ: ${f.sknf.eng}`, { indent: true }));
+      doc.push(p(`Минимизированная ДНФ (Квайн — Мак-Класки): ${f.minimizedDnf.eng}`, { indent: true }));
       doc.push(gap());
     }
     if (analysis.hasSequentialElements) {
       doc.push(p('Примечание: схема содержит последовательностные элементы; '
         + 'таблица истинности построена для комбинационной части при нулевом '
-        + 'начальном состоянии.', {}));
+        + 'начальном состоянии.', { indent: true }));
     }
   } else if (analysis) {
-    doc.push(p('3 Таблица истинности', { bold: true }));
-    doc.push(p(analysis.reason || 'Таблица истинности для этой схемы не может быть построена.'));
+    doc.push(heading(`${truthNumber} Таблица истинности`, 1));
+    doc.push(p(analysis.reason || 'Таблица истинности для этой схемы не может быть построена.', { indent: true }));
   }
 
   const documentXml =
@@ -194,7 +297,21 @@ export function buildDocxReport(params: DocxReportParams): Uint8Array {
     `<w:pgMar w:top="1134" w:right="850" w:bottom="1134" w:left="1701"/></w:sectPr>` +
     `</w:body></w:document>`;
 
-  // ---- 2. Служебные части пакета ----
+  // ---- Стили: Times New Roman 14 пт и полуторный интервал для всего документа ----
+  const stylesXml =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
+    `<w:docDefaults><w:rPrDefault><w:rPr>` +
+    `<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman" w:cs="Times New Roman"/>` +
+    `<w:sz w:val="28"/><w:szCs w:val="28"/>` +
+    `<w:lang w:val="en-US" w:eastAsia="en-US" w:bidi="ar-SA"/>` +
+    `</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr>` +
+    `<w:spacing w:after="0" w:line="360" w:lineRule="auto"/>` +
+    `</w:pPr></w:pPrDefault></w:docDefaults>` +
+    `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>` +
+    `</w:styles>`;
+
+  // ---- Служебные части пакета ----
   const contentTypes =
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
@@ -202,6 +319,7 @@ export function buildDocxReport(params: DocxReportParams): Uint8Array {
     `<Default Extension="xml" ContentType="application/xml"/>` +
     `<Default Extension="png" ContentType="image/png"/>` +
     `<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>` +
+    `<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>` +
     `</Types>`;
 
   const rootRels =
@@ -213,13 +331,15 @@ export function buildDocxReport(params: DocxReportParams): Uint8Array {
   const docRels =
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
-    `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/scheme.png"/>` +
+    `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
+    `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/scheme.png"/>` +
     `</Relationships>`;
 
   return buildZip([
     { name: '[Content_Types].xml', content: contentTypes },
     { name: '_rels/.rels', content: rootRels },
     { name: 'word/document.xml', content: documentXml },
+    { name: 'word/styles.xml', content: stylesXml },
     { name: 'word/_rels/document.xml.rels', content: docRels },
     { name: 'word/media/scheme.png', content: base64ToBytes(schemePngBase64) },
   ]);

@@ -6,7 +6,8 @@
  *    exportSchemeSvg(...)  — скачать чертёж как .svg (векторный);
  *    exportSchemePng(...)  — скачать чертёж как .png (для Word);
  *    exportWordReport(...) — собрать и скачать готовый .docx:
- *        титул -> чертёж -> перечень элементов -> таблица истинности ->
+ *        титульный лист -> чертёж -> перечень элементов ->
+ *        теоретические сведения -> таблица истинности ->
  *        формулы (СДНФ/СКНФ/минимизация).
  *
  *  Требование научрука: «экспорт для печати или для отчёта по схеме,
@@ -18,8 +19,8 @@ import { CircuitGraph, ICDefinition } from '../types/circuit';
 import { analyzeCircuit } from '../engine/analyzer';
 import { buildSchemeSvg, SchemeSvgOptions } from './schemeSvg';
 import { svgToPngBlob } from './rasterize';
-import { buildDocxReport } from './docxReport';
-import { getDefinition } from '../library';
+import { buildDocxReport, TheorySection } from './docxReport';
+import { getDefinition, getInternalScheme, LIBRARY } from '../library';
 import { downloadBlob, safeName } from './download';
 
 /** Список элементов схемы для раздела «Перечень элементов» отчёта.
@@ -39,6 +40,31 @@ export function buildComponentList(
     label: '',
     count,
   }));
+}
+
+/** Собрать теорию по сложным элементам схемы для раздела отчёта
+ *  «Теоретические сведения». «Сложный» = элемент с внутренней схемой
+ *  из базовых вентилей (src/library/internalSchemes.ts): сумматоры,
+ *  шифратор, дешифратор, триггеры. Текст берётся из справки элемента
+ *  (поле help) — тот же текст показывается в окне «Справочник».
+ *  Одинаковые элементы (4 сумматора) дают одну запись без дублей;
+ *  порядок — как в палитре. */
+export function buildTheorySections(graph: CircuitGraph): TheorySection[] {
+  const usedTypes = new Set(graph.nodes.map((node) => node.type));
+  return LIBRARY.filter((def) => usedTypes.has(def.type) && getInternalScheme(def.type))
+    .map((def) => {
+      const scheme = getInternalScheme(def.type)!;
+      const paragraphs = [
+        def.help?.principle ?? def.description,
+        `Реализуемые функции: ${scheme.formula}.`,
+        `Устройство на базовых вентилях: ${scheme.principle}`,
+      ];
+      return {
+        name: def.name,
+        paragraphs,
+        table: def.help?.table,
+      };
+    });
 }
 
 /** Скачать SVG-чертёж (векторный — идеален для печати). */
@@ -97,6 +123,7 @@ export async function exportWordReport(
     schemePngBase64: pngBase64,
     analysis,
     componentList: buildComponentList(graph),
+    theorySections: buildTheorySections(graph),
   });
   downloadBlob(
     new Blob([docxBytes as unknown as BlobPart], {

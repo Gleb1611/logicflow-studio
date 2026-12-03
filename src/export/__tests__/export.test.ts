@@ -16,6 +16,8 @@ import { buildZip, crc32 } from '../zip';
 import { buildSchemeSvg } from '../schemeSvg';
 import { buildDocxReport } from '../docxReport';
 import { analyzeCircuit } from '../../engine/analyzer';
+import { buildTheorySections } from '../exportReport';
+import { getDefinition, getInternalScheme } from '../../library';
 import {
   CircuitGraph,
   CircuitNode,
@@ -152,5 +154,65 @@ describe('Экспорт для отчёта', () => {
     // PNG добавлен как бинарная часть (не UTF-текст)
     const pngMarker = new TextDecoder('latin1').decode(docx).includes('word/media/scheme.png');
     expect(pngMarker).toBe(true);
+  });
+
+  it('buildTheorySections берёт теорию только по сложным элементам и без дублей', () => {
+    // 4 полных сумматора + вентиль и переключатель (теория по ним не нужна)
+    const graph: CircuitGraph = {
+      nodes: [
+        makeNode('sw', 'SWITCH', { label: 'A' }),
+        makeNode('g', 'XOR', {}),
+        makeNode('fa1', 'FULL_ADDER', {}),
+        makeNode('fa2', 'FULL_ADDER', {}),
+        makeNode('fa3', 'FULL_ADDER', {}),
+        makeNode('fa4', 'FULL_ADDER', {}),
+        makeNode('d', 'D_FF', {}),
+      ],
+      wires: [],
+    };
+    const sections = buildTheorySections(graph);
+    expect(sections.map((s) => s.name)).toEqual(['Полный сумматор (Full Adder)', 'D-триггер']);
+    expect(sections).toHaveLength(2);
+    // текст — из справки элемента, формула — из внутренней схемы
+    const adder = sections[0];
+    expect(adder.paragraphs[0]).toBe(getDefinition('FULL_ADDER')!.help!.principle);
+    expect(adder.paragraphs[1]).toContain(getInternalScheme('FULL_ADDER')!.formula);
+    expect(adder.table?.columns.length).toBeGreaterThan(0);
+    // схема без сложных элементов — раздела не будет
+    expect(buildTheorySections({ nodes: [makeNode('g', 'AND', {})], wires: [] })).toEqual([]);
+  });
+
+  it('В отчёте теория стоит перед таблицей истинности; шрифт Times New Roman 14 пт', () => {
+    const tinyPng =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const docx = buildDocxReport({
+      projectName: 'Сумматор',
+      schemeSvg: '<svg/>',
+      schemeWidthPx: 800,
+      schemeHeightPx: 600,
+      schemePngBase64: tinyPng,
+      analysis: null,
+      componentList: [{ type: 'Полный сумматор', label: '', count: 4 }],
+      theorySections: [{
+        name: 'Полный сумматор',
+        paragraphs: ['Складывает три бита.'],
+        table: { columns: ['A', 'B', 'S'], rows: [['0', '0', '0']] },
+      }],
+    });
+    const asText = new TextDecoder('utf-8').decode(docx);
+    const theoryAt = asText.indexOf('3 Теоретические сведения');
+    expect(theoryAt).toBeGreaterThan(0);
+    expect(asText).toContain('3.1 Полный сумматор');
+    expect(asText).toContain('Складывает три бита.');
+    // титульный лист заканчивается разрывом страницы
+    expect(asText.indexOf('w:type="page"')).toBeLessThan(asText.indexOf('1 Принципиальная схема'));
+    // стили подключены: Times New Roman 14 пт (28 полупунктов), полуторный интервал
+    expect(asText).toContain('word/styles.xml');
+    expect(asText).toContain('w:ascii="Times New Roman" w:hAnsi="Times New Roman"');
+    expect(asText).toContain('<w:sz w:val="28"/>');
+    expect(asText).toContain('w:line="360"');
+    // таблицы: сетка, фиксированная ширина, повторяющаяся шапка
+    expect(asText).toContain('<w:tblHeader/>');
+    expect(asText).toContain('w:tblLayout w:type="fixed"');
   });
 });
