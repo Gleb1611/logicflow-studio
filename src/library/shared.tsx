@@ -58,8 +58,12 @@ const GateShapeSvg: React.FC<GateShapeProps> = ({
   symbol,
   isOutHigh,
 }) => {
-  const strokeColor = isOutHigh ? '#38bdf8' : '#94a3b8';
-  const bodyFill = isOutHigh ? '#13283f' : '#162032';
+  // Цвета берём из CSS-переменных — так вентиль автоматически перекрашивается
+  // при переключении светлой/тёмной темы (см. :root и body.light в styles.css)
+  const strokeColor = isOutHigh ? '#38bdf8' : 'var(--svg-stroke-idle)';
+  const bodyFillCss = isOutHigh
+    ? 'var(--svg-body-high)'
+    : 'var(--svg-body-idle)';
   const midY = height / 2;
   const topY = 6;
   const botY = height - 6;
@@ -78,7 +82,7 @@ const GateShapeSvg: React.FC<GateShapeProps> = ({
           y1={p.y}
           x2={leftBodyX + (shape === 'or' ? 4 : 0)}
           y2={p.y}
-          stroke="#64748b"
+          style={{ stroke: 'var(--svg-line)' }}
           strokeWidth="2.2"
         />
       ))}
@@ -89,7 +93,7 @@ const GateShapeSvg: React.FC<GateShapeProps> = ({
         y1={midY}
         x2={width}
         y2={midY}
-        stroke={strokeColor}
+        style={{ stroke: strokeColor }}
         strokeWidth="2.4"
       />
 
@@ -97,8 +101,7 @@ const GateShapeSvg: React.FC<GateShapeProps> = ({
       {shape === 'triangle' && (
         <polygon
           points={`${leftBodyX},${topY} ${rightBodyX},${midY} ${leftBodyX},${botY}`}
-          fill={bodyFill}
-          stroke={strokeColor}
+          style={{ fill: bodyFillCss, stroke: strokeColor }}
           strokeWidth="2.2"
           strokeLinejoin="round"
         />
@@ -109,8 +112,7 @@ const GateShapeSvg: React.FC<GateShapeProps> = ({
           d={`M ${leftBodyX} ${topY} L ${(leftBodyX + rightBodyX) / 2} ${topY} A ${
             (rightBodyX - leftBodyX) / 2
           } ${(botY - topY) / 2} 0 0 1 ${(leftBodyX + rightBodyX) / 2} ${botY} L ${leftBodyX} ${botY} Z`}
-          fill={bodyFill}
-          stroke={strokeColor}
+          style={{ fill: bodyFillCss, stroke: strokeColor }}
           strokeWidth="2.2"
           strokeLinejoin="round"
         />
@@ -123,7 +125,7 @@ const GateShapeSvg: React.FC<GateShapeProps> = ({
             <path
               d={`M ${leftBodyX - 7} ${topY} Q ${leftBodyX + 4} ${midY} ${leftBodyX - 7} ${botY}`}
               fill="none"
-              stroke={strokeColor}
+              style={{ stroke: strokeColor }}
               strokeWidth="2.2"
               strokeLinecap="round"
             />
@@ -134,8 +136,7 @@ const GateShapeSvg: React.FC<GateShapeProps> = ({
             }, ${rightBodyX} ${midY} C ${rightBodyX - 14} ${botY - 4}, ${
               leftBodyX + 24
             } ${botY}, ${leftBodyX} ${botY} Q ${leftBodyX + 11} ${midY} ${leftBodyX} ${topY} Z`}
-            fill={bodyFill}
-            stroke={strokeColor}
+            style={{ fill: bodyFillCss, stroke: strokeColor }}
             strokeWidth="2.2"
             strokeLinejoin="round"
           />
@@ -148,8 +149,7 @@ const GateShapeSvg: React.FC<GateShapeProps> = ({
           cx={rightBodyX + 4.5}
           cy={midY}
           r="4.2"
-          fill="#0f172a"
-          stroke={strokeColor}
+          style={{ fill: 'var(--svg-inv-bubble)', stroke: strokeColor }}
           strokeWidth="2.2"
         />
       )}
@@ -159,7 +159,7 @@ const GateShapeSvg: React.FC<GateShapeProps> = ({
         x={(leftBodyX + rightBodyX) / 2 - (shape === 'triangle' ? 6 : 0)}
         y={midY + 3.5}
         textAnchor="middle"
-        fill="#cbd5e1"
+        style={{ fill: 'var(--svg-label)' }}
         fontSize="10"
         fontWeight="700"
         pointerEvents="none"

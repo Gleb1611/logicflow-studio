@@ -137,6 +137,25 @@ export const App: React.FC = () => {
   );
   const [toast, setToast] = useState<string | null>(null);
 
+  // Тема оформления: 'dark' | 'light', выбор сохраняется в localStorage.
+  // Класс на <body> переключает CSS-переменные (см. body.light в styles.css).
+  const THEME_KEY = 'logicflow_theme';
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+  useEffect(() => {
+    document.body.classList.toggle('light', theme === 'light');
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      /* localStorage недоступен — тема просто не сохранится */
+    }
+  }, [theme]);
+
   const clipboardRef = useRef<{ nodes: CircuitNode[]; wires: Wire[] } | null>(
     null
   );
@@ -755,6 +774,10 @@ export const App: React.FC = () => {
         onOpenCreateIC={() => setShowCreateICModal(true)}
         onOpenProjects={() => setShowProjectsModal(true)}
         onQuickSave={handleQuickSave}
+        theme={theme}
+        onToggleTheme={() =>
+          setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
+        }
         onExportJson={() => {
           exportProjectJson({
             id: projectId,

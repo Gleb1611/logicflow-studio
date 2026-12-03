@@ -6,6 +6,7 @@ import {
   FileText,
   FolderOpen,
   Image,
+  Moon,
   Pause,
   Play,
   Printer,
@@ -13,6 +14,7 @@ import {
   RotateCcw,
   Save,
   SkipForward,
+  Sun,
   Table2,
   Trash2,
   Undo2,
@@ -36,6 +38,9 @@ export interface TopToolbarProps {
   onOpenCreateIC: () => void;
   onOpenProjects: () => void;
   onQuickSave: () => void;
+  /* Светлая/тёмная тема: текущее значение и переключение */
+  theme: 'dark' | 'light';
+  onToggleTheme: () => void;
   onExportJson: () => void;
   onImportJsonFile: (file: File) => void;
   /* Экспорт для отчёта (требование научрука: картинки + Word) */
@@ -64,6 +69,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   onOpenCreateIC,
   onOpenProjects,
   onQuickSave,
+  theme,
+  onToggleTheme,
   onExportJson,
   onImportJsonFile,
   onExportPng,
@@ -239,27 +246,42 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         </button>
         <button
           type="button"
-          className="tb-btn icon-only"
+          className="tb-btn"
           onClick={onQuickSave}
           title="Сохранить проект в память браузера (localStorage)"
         >
           <Save size={15} />
+          <span>Сохранить проект</span>
         </button>
         <button
           type="button"
-          className="tb-btn icon-only"
+          className="tb-btn"
           onClick={onExportJson}
-          title="Экспортировать схему в файл .logic.json"
+          title="Сохранить схему и пользовательские микросхемы в файл .logic.json"
         >
           <Download size={15} />
+          <span>Сохранить в файл</span>
+        </button>
+        <button
+          type="button"
+          className="tb-btn"
+          onClick={() => fileInputRef.current?.click()}
+          title="Загрузить проект из .logic.json (вместе с его микросхемами)"
+        >
+          <Upload size={15} />
+          <span>Загрузить проект</span>
         </button>
         <button
           type="button"
           className="tb-btn icon-only"
-          onClick={() => fileInputRef.current?.click()}
-          title="Импортировать схему из JSON-файла"
+          onClick={onToggleTheme}
+          title={
+            theme === 'dark'
+              ? 'Включить светлую тему'
+              : 'Включить тёмную тему'
+          }
         >
-          <Upload size={15} />
+          {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
         </button>
         <input
           ref={fileInputRef}

@@ -69,11 +69,11 @@ export const ledDef: ComponentDefinition = {
           style={{
             background: isOn
               ? `radial-gradient(circle at 38% 35%, ${palette.core}, ${palette.on} 65%)`
-              : '#1e293b',
+              : 'var(--node-card-bg)',
             boxShadow: isOn
               ? `0 0 18px ${palette.glow}, inset 0 0 6px #ffffff`
-              : 'inset 0 2px 4px rgba(0,0,0,0.6)',
-            borderColor: isOn ? palette.on : '#475569',
+              : 'inset 0 2px 4px rgba(0,0,0,0.35)',
+            borderColor: isOn ? palette.on : 'var(--node-card-border)',
           }}
         />
         <span className="led-label">{node.properties.label || 'LED'}</span>
