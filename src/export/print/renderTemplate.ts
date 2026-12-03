@@ -122,8 +122,10 @@ export function elementToSvg(
       const tspans = lines
         .map((ln, i) => `<tspan x="${num(anchorX)}" y="${num(baselines[i])}">${esc(ln)}</tspan>`)
         .join('');
+      const rot = el.rotate === 180
+        ? ` transform="rotate(180 ${num(el.x + el.w / 2)} ${num(el.y + el.h / 2)})"` : '';
       return (
-        `<text text-anchor="${anchor}" font-family="${SHEET_FONT}" font-size="${num(fontMm)}" ` +
+        `<text${rot} text-anchor="${anchor}" font-family="${SHEET_FONT}" font-size="${num(fontMm)}" ` +
         `font-weight="${el.bold ? 'bold' : 'normal'}" font-style="${el.italic ? 'italic' : 'normal'}" ` +
         `fill="#111111">${tspans}</text>`
       );

@@ -103,6 +103,7 @@ function textShape(id: number, el: TextElement, fields: ExportFields, pageH: num
     cell('LeftMargin', 0.8 * MM) + cell('RightMargin', 0.8 * MM) +
     cell('TopMargin', 0) + cell('BottomMargin', 0) +
     cell('VerticalAlign', 1) +
+    (el.rotate === 180 ? cell('Angle', Math.PI) : '') +
     `<Section N="Character"><Row IX="0">` +
     cell('Font', 'Times New Roman') +
     cell('Size', fontMm * MM) + cell('Style', style) + `</Row></Section>` +

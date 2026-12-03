@@ -312,3 +312,14 @@ describe('Подгонка текста под ячейку', () => {
     expect(r.fontMm).toBe(5);
   });
 });
+
+describe('Шаблон А3 по ГОСТ 2.104', () => {
+  it('обозначение документа в углу повёрнуто на 180°, личных данных в шаблоне нет', () => {
+    const t = BUILTIN_TEMPLATES[0];
+    const res = buildSheetSvg({ template: t, schemeSvg: SCHEME, fields: defaultFields('') });
+    expect(res.svg).toContain('rotate(180');
+    const texts = t.elements.filter((e) => e.kind === 'text').map((e) => (e as { text: string }).text);
+    // все надписи, зависящие от человека, — только поля {{...}}
+    expect(texts.filter((s) => /[А-ЯЁ][а-яё]+ [А-ЯЁ]\./.test(s))).toHaveLength(0);
+  });
+});

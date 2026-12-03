@@ -46,6 +46,8 @@ export interface TextElement extends ElementBase {
   bold: boolean;
   italic: boolean;
   align: 'left' | 'center' | 'right';
+  /** Поворот текста вокруг центра рамки: 0 (по умолчанию) или 180°. */
+  rotate?: 0 | 180;
   /** Рамка текста: по ней выравниваем и центрируем по вертикали. */
   w: number;
   h: number;

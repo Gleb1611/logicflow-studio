@@ -176,6 +176,7 @@ function sanitizeElement(raw: unknown, limit: number): TemplateElement | null {
         fontMm: isNum(r.fontMm) ? clamp(r.fontMm, 1, 40) : 3.5,
         bold: r.bold === true, italic: r.italic === true,
         align: r.align === 'left' || r.align === 'right' ? r.align : 'center',
+        ...(r.rotate === 180 ? { rotate: 180 as const } : {}),
       };
     case 'scheme':
       return { id, kind: 'scheme', x, y, w: size(r.w, 100), h: size(r.h, 100) };
