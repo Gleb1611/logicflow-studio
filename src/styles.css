@@ -1330,14 +1330,19 @@ textarea {
   color: var(--text-muted);
 }
 
+/* Строка «клавиша — действие»: клавиша и текст могут переноситься,
+   чтобы в узком инспекторе подписи не обрезались */
 .shortcuts-list li {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 6px;
 }
 
 .shortcuts-list kbd {
+  white-space: normal;
+  text-align: center;
+  line-height: 1.5;
   background: var(--bg-card);
   border: 1px solid var(--kbd-border);
   border-radius: 4px;
@@ -2201,8 +2206,11 @@ body.light .shortcuts-list kbd {
    Тулбар переносится строками (flex-wrap), поэтому кнопки никогда не
    обрезаются. Подписи кнопок скрываются ступенями (tb-label-*):
    остаётся иконка, полное название — во всплывающей подсказке (title).
-   Подпись «Пауза / Такты: ВКЛ» не скрывается никогда — это состояние. */
-@media (max-width: 1600px) {
+   Подпись «Пауза / Такты: ВКЛ» не скрывается никогда — это состояние.
+   Границы ступеней = суммарная ширина групп тулбара, измеренная
+   в браузере: со всеми подписями ~1870 пк, без md ~1475 пк,
+   без md и sm ~1100 пк (иначе последний блок уезжает на 2-ю строку). */
+@media (max-width: 2100px) {
   .top-toolbar {
     gap: 6px;
     padding: 4px 8px;
@@ -2222,7 +2230,7 @@ body.light .shortcuts-list kbd {
 }
 
 /* Узкий ноутбук: подписи файловых кнопок и «Лист А3» прячутся */
-@media (max-width: 1500px) {
+@media (max-width: 1860px) {
   .tb-label-md {
     display: none;
   }
@@ -2238,7 +2246,7 @@ body.light .shortcuts-list kbd {
 }
 
 /* Малый ноутбук / планшет горизонтально: второстепенные подписи прячутся */
-@media (max-width: 1360px) {
+@media (max-width: 1480px) {
   .tb-label-sm {
     display: none;
   }
@@ -2318,6 +2326,14 @@ body.light .shortcuts-list kbd {
     right: 12px;
     transform: none;
     text-align: center;
+  }
+}
+
+/* Очень узкий телефон: поля имени схемы не остаётся места — прячем его
+   (имя по-прежнему редактируется на более широком экране) */
+@media (max-width: 480px) {
+  .project-title-wrap {
+    display: none;
   }
 }
 
