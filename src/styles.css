@@ -146,15 +146,18 @@ textarea {
 }
 
 /* ---------------- Top Toolbar ---------------- */
+/* Группы переносятся на новую строку (flex-wrap): при любом экране
+   ширины все кнопки остаются на экране, ни одна не «уезжает» за край. */
 .top-toolbar {
-  height: 56px;
+  min-height: 56px;
   background: var(--toolbar-bg);
   border-bottom: 1px solid var(--border-strong);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  padding: 0 14px;
-  gap: 10px;
+  padding: 10px 14px;
+  gap: 8px 10px;
   z-index: 30;
 }
 
@@ -1011,7 +1014,8 @@ textarea {
   left: 50%;
   transform: translate(-50%, -50%);
   text-align: center;
-  max-width: 360px;
+  /* на узком экране подсказка не вылезает за холст */
+  max-width: min(360px, calc(100% - 60px));
   pointer-events: none;
   color: var(--text-muted);
 }
@@ -2193,31 +2197,34 @@ body.light .shortcuts-list kbd {
   background: var(--bg-panel-elevated);
 }
 
-/* ---------------- Адаптивность под небольшие экраны (14") ----------------
-   Тулбар не должен обрезаться: сначала сжимаем отступы и подписи,
-   на очень узких экранах включаем горизонтальную прокрутку. */
+/* ---------------- Адаптивность под разные экраны ----------------
+   Тулбар переносится строками (flex-wrap), поэтому кнопки никогда не
+   обрезаются. Подписи кнопок скрываются ступенями (tb-label-*):
+   остаётся иконка, полное название — во всплывающей подсказке (title).
+   Подпись «Пауза / Такты: ВКЛ» не скрывается никогда — это состояние. */
 @media (max-width: 1600px) {
   .top-toolbar {
     gap: 6px;
-    padding: 0 8px;
+    padding: 4px 8px;
   }
   .tb-btn {
-    padding: 0 7px;
+    padding: 0 9px;
     font-size: 12px;
     gap: 4px;
   }
   .toolbar-brand-group {
     min-width: 150px;
+    flex-shrink: 0;
   }
   .project-title-input {
     width: 150px;
   }
-  /* Экспорт отчётов — только иконки */
-  .report-export .tb-btn span {
+}
+
+/* Узкий ноутбук: подписи файловых кнопок и «Лист А3» прячутся */
+@media (max-width: 1500px) {
+  .tb-label-md {
     display: none;
-  }
-  .report-export .tb-btn {
-    padding: 0 8px;
   }
 }
 
@@ -2228,28 +2235,22 @@ body.light .shortcuts-list kbd {
   .inspector-panel {
     width: 248px;
   }
-  /* Прячем подписи второстепенных групп */
-  .highlight-tools .tb-btn span,
-  .toolbar-group .tb-btn:not(.active-sim) span {
-    display: none;
-  }
-  .toolbar-group .tb-btn:not(.active-sim) {
-    padding: 0 8px;
-  }
 }
 
-@media (max-width: 1150px) {
-  .top-toolbar {
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: thin;
+/* Малый ноутбук / планшет горизонтально: второстепенные подписи прячутся */
+@media (max-width: 1360px) {
+  .tb-label-sm {
+    display: none;
   }
   .toolbar-brand-group {
     min-width: 120px;
   }
   .project-title-input {
-    width: 110px;
+    width: 130px;
   }
+}
+
+@media (max-width: 1150px) {
   .palette-sidebar {
     width: 208px;
   }
@@ -2259,6 +2260,205 @@ body.light .shortcuts-list kbd {
   .canvas-hud {
     transform: scale(0.9);
     transform-origin: bottom right;
+  }
+}
+
+/* Планшет / телефон: панели по умолчанию свёрнуты (см. App.tsx) и, когда
+   открыты, лежат ПОВЕРХ холста с тенью, а не отрезают от него место.
+   Открытая панель ограничена по ширине, чтобы холст оставался виден. */
+@media (max-width: 1100px) {
+  .studio-shell {
+    height: 100dvh;
+  }
+  .panel-dock:not(.collapsed) {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 26;
+    box-shadow: 0 0 0 100vmax rgba(3, 7, 18, 0.35);
+  }
+  .panel-dock-left:not(.collapsed) {
+    left: 0;
+  }
+  .panel-dock-right:not(.collapsed) {
+    right: 0;
+  }
+  .palette-sidebar,
+  .inspector-panel {
+    width: min(266px, 80vw);
+  }
+  .brand-subtitle {
+    display: none;
+  }
+  .project-title-input {
+    width: 110px;
+  }
+}
+
+/* Телефон */
+@media (max-width: 600px) {
+  .top-toolbar {
+    padding: 3px 6px;
+    row-gap: 4px;
+  }
+  .toolbar-brand-group {
+    min-width: 0;
+    flex: 1;
+  }
+  .project-title-input {
+    width: 100%;
+  }
+  .canvas-hud {
+    right: 8px;
+    bottom: 8px;
+    transform: scale(0.85);
+  }
+  .studio-toast {
+    left: 12px;
+    right: 12px;
+    transform: none;
+    text-align: center;
+  }
+}
+
+/* ---------------- Сворачиваемые боковые панели (panel-dock) ----------------
+   Панель = шапка-кнопка «Элементы / Свойства» + сама панель.
+   В свёрнутом виде остаётся вертикальная полоска с подписью. */
+.panel-dock {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  position: relative;
+  min-height: 0;
+}
+
+.panel-dock-left {
+  z-index: 21;
+}
+
+.panel-dock-right {
+  z-index: 21;
+}
+
+/* Шапка: сворачивает панель по клику */
+.dock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 30px;
+  padding: 0 10px;
+  border: none;
+  background: var(--toolbar-group-bg);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.dock-head:hover {
+  color: var(--tb-btn-hover-text);
+}
+
+.panel-dock-left .dock-head {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.panel-dock-right .dock-head {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+/* Свёрнутая панель: узкая полоска во всю высоту */
+.dock-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 38px;
+  height: 100%;
+  padding: 10px 0;
+  border: none;
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.dock-strip span {
+  writing-mode: vertical-rl;
+}
+
+.panel-dock-left .dock-strip {
+  border-right: 1px solid var(--border-strong);
+}
+
+.panel-dock-right .dock-strip {
+  border-left: 1px solid var(--border-strong);
+}
+
+.dock-strip:hover {
+  color: var(--tb-btn-hover-text);
+  background: var(--bg-panel-elevated);
+}
+
+/* ---------------- Окна и их содержимое на узких экранах ---------------- */
+/* Заголовок окна не выталкивает кнопку закрытия за край: текст переносится */
+.modal-title-row {
+  min-width: 0;
+}
+
+.modal-title-row h2 {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .modal-backdrop {
+    padding: 10px;
+  }
+  .modal-window {
+    max-height: calc(100dvh - 20px);
+    border-radius: 10px;
+  }
+  .modal-header,
+  .modal-body,
+  .modal-footer {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  /* Кнопки окна переносятся, а не обрезаются */
+  .modal-footer,
+  .truth-export-btns,
+  .saved-actions,
+  .truth-toolbar,
+  .projects-tabs-bar {
+    flex-wrap: wrap;
+  }
+  /* Двухколоночные формы — в одну колонку */
+  .form-two-col {
+    grid-template-columns: 1fr;
+  }
+  .presets-grid {
+    grid-template-columns: 1fr;
+  }
+  .saved-row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+
+/* Справочник: список элементов уходит наверх (одна колонка) */
+@media (max-width: 900px) {
+  .help-body {
+    grid-template-columns: 1fr;
+    min-height: 0;
+  }
+  .help-list-pane {
+    max-height: 200px;
+    overflow-y: auto;
   }
 }
 

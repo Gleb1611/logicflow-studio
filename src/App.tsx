@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from 'lucide-react';
 import { CanvasWorkspace } from './components/CanvasWorkspace';
 import { CreateICModal } from './components/CreateICModal';
 import { InspectorPanel } from './components/InspectorPanel';
@@ -145,6 +146,12 @@ export const App: React.FC = () => {
   // Какой элемент сейчас раскрыт в окне «Внутренняя схема» (id узла на холсте)
   const [internalViewNodeId, setInternalViewNodeId] = useState<string | null>(null);
   const [showProjectsModal, setShowProjectsModal] = useState<boolean>(false);
+  // Боковые панели сворачиваются, чтобы освободить место под холст.
+  // На узком экране (≤ 1100 пк) стартуют свёрнутыми и, когда открыты,
+  // лежат поверх холста, а не сжимают его.
+  const isNarrowScreen = () => window.innerWidth <= 1100;
+  const [paletteOpen, setPaletteOpen] = useState<boolean>(() => !isNarrowScreen());
+  const [inspectorOpen, setInspectorOpen] = useState<boolean>(() => !isNarrowScreen());
   const [savedProjects, setSavedProjects] = useState<SavedProject[]>(() =>
     loadSavedProjects()
   );
@@ -922,16 +929,42 @@ export const App: React.FC = () => {
       />
 
       <main className="studio-main">
-        <PaletteSidebar
-          customICs={customICs}
-          onAddComponent={handleAddComponentFromPalette}
-          onOpenCreateIC={() => setShowCreateICModal(true)}
-          onDeleteCustomIC={(icId) => {
-            setCustomICs((prev) => prev.filter((ic) => ic.id !== icId));
-            showToastMessage('Микросхема удалена из библиотеки');
-          }}
-          onLoadICIntoEditor={(ic) => handleInspectIC(ic.id)}
-        />
+        {/* Панель элементов: шапка сворачивает её в узкую полоску слева */}
+        <div className={`panel-dock panel-dock-left ${paletteOpen ? '' : 'collapsed'}`}>
+          {paletteOpen ? (
+            <>
+              <button
+                type="button"
+                className="dock-head"
+                onClick={() => setPaletteOpen(false)}
+                title="Свернуть панель элементов"
+              >
+                <span>Элементы</span>
+                <PanelLeftClose size={15} />
+              </button>
+              <PaletteSidebar
+                customICs={customICs}
+                onAddComponent={handleAddComponentFromPalette}
+                onOpenCreateIC={() => setShowCreateICModal(true)}
+                onDeleteCustomIC={(icId) => {
+                  setCustomICs((prev) => prev.filter((ic) => ic.id !== icId));
+                  showToastMessage('Микросхема удалена из библиотеки');
+                }}
+                onLoadICIntoEditor={(ic) => handleInspectIC(ic.id)}
+              />
+            </>
+          ) : (
+            <button
+              type="button"
+              className="dock-strip"
+              onClick={() => setPaletteOpen(true)}
+              title="Раскрыть панель элементов"
+            >
+              <PanelLeftOpen size={16} />
+              <span>Элементы</span>
+            </button>
+          )}
+        </div>
 
         <CanvasWorkspace
           graph={graph}
@@ -944,6 +977,8 @@ export const App: React.FC = () => {
           onSelectNodes={(ids, wireId = null) => {
             setSelectedNodeIds(ids);
             setSelectedWireId(wireId);
+            // На узком экране свойства показываются сразу при выделении
+            if (ids.size > 0 && isNarrowScreen()) setInspectorOpen(true);
           }}
           onMoveNodesLive={handleMoveNodesLive}
           onMoveNodesCommit={handleMoveNodesCommit}
@@ -956,24 +991,50 @@ export const App: React.FC = () => {
           onInspectInternal={setInternalViewNodeId}
         />
 
-        <InspectorPanel
-          graph={graph}
-          simulation={simulation}
-          icMap={icMap}
-          selectedNodeIds={selectedNodeIds}
-          selectedWireId={selectedWireId}
-          onUpdateNodeProps={handleUpdateNodeProps}
-          onDeleteSelection={handleDeleteSelection}
-          onDuplicateSelection={handleDuplicateSelection}
-          onOpenCreateICFromSelection={() => setShowCreateICModal(true)}
-          onInspectIC={handleInspectIC}
-          onInspectInternal={setInternalViewNodeId}
-          onCollapseExpandedGroup={handleCollapseExpandedGroup}
-          onOpenHelpFor={(type) => {
-            setHelpFocusType(type);
-            setShowHelpModal(true);
-          }}
-        />
+        {/* Инспектор: сворачивается в полоску справа */}
+        <div className={`panel-dock panel-dock-right ${inspectorOpen ? '' : 'collapsed'}`}>
+          {inspectorOpen ? (
+            <>
+              <button
+                type="button"
+                className="dock-head"
+                onClick={() => setInspectorOpen(false)}
+                title="Свернуть панель свойств"
+              >
+                <PanelRightClose size={15} />
+                <span>Свойства</span>
+              </button>
+              <InspectorPanel
+                graph={graph}
+                simulation={simulation}
+                icMap={icMap}
+                selectedNodeIds={selectedNodeIds}
+                selectedWireId={selectedWireId}
+                onUpdateNodeProps={handleUpdateNodeProps}
+                onDeleteSelection={handleDeleteSelection}
+                onDuplicateSelection={handleDuplicateSelection}
+                onOpenCreateICFromSelection={() => setShowCreateICModal(true)}
+                onInspectIC={handleInspectIC}
+                onInspectInternal={setInternalViewNodeId}
+                onCollapseExpandedGroup={handleCollapseExpandedGroup}
+                onOpenHelpFor={(type) => {
+                  setHelpFocusType(type);
+                  setShowHelpModal(true);
+                }}
+              />
+            </>
+          ) : (
+            <button
+              type="button"
+              className="dock-strip"
+              onClick={() => setInspectorOpen(true)}
+              title="Раскрыть панель свойств"
+            >
+              <PanelRightOpen size={16} />
+              <span>Свойства</span>
+            </button>
+          )}
+        </div>
       </main>
 
       {internalViewNodeId !== null && (

@@ -82,6 +82,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   return (
+    /* Подписи кнопок скрываются ступенями при сужении экрана (tb-label-*
+       в styles.css): остаётся иконка, название — во всплывающей подсказке. */
     <header className="top-toolbar">
       {/* Brand & Project Title */}
       <div className="toolbar-brand-group">
@@ -122,7 +124,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           title="Выполнить один тактовый импульс (0 → 1 → 0)"
         >
           <SkipForward size={15} />
-          <span>Шаг</span>
+          <span className="tb-label tb-label-sm">Шаг</span>
         </button>
         <button
           type="button"
@@ -173,7 +175,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           title="Справочник: принцип работы, таблица истинности и видео по каждому элементу"
         >
           <BookOpen size={15} />
-          <span>Справочник</span>
+          <span className="tb-label tb-label-sm">Справочник</span>
         </button>
         <button
           type="button"
@@ -182,7 +184,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           title="Построить таблицу истинности, СДНФ/СКНФ и минимизировать булеву функцию"
         >
           <Table2 size={15} />
-          <span>Таблица истинности</span>
+          <span className="tb-label tb-label-sm">Таблица истинности</span>
         </button>
         <button
           type="button"
@@ -191,7 +193,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           title="Создать собственную микросхему (IC) из текущей схемы"
         >
           <Cpu size={15} />
-          <span>Создать IC</span>
+          <span className="tb-label tb-label-sm">Создать IC</span>
         </button>
       </div>
 
@@ -220,7 +222,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           title="Экспорт листа А3 по шаблону (свои шаблоны): PNG, JPEG, WebP, Visio, SVG"
         >
           <Printer size={15} />
-          <span>Лист А3</span>
+          <span className="tb-label tb-label-md">Лист А3</span>
         </button>
         <button
           type="button"
@@ -229,7 +231,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           title="Скачать готовый Word-отчёт (.docx): схема, перечень элементов, таблица истинности, формулы"
         >
           <FileText size={15} />
-          <span>Отчёт Word</span>
+          <span className="tb-label tb-label-sm">Отчёт Word</span>
         </button>
       </div>
 
@@ -242,7 +244,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           title="Открыть галерею готовых примеров и сохранённые проекты"
         >
           <FolderOpen size={15} />
-          <span>Примеры и схемы</span>
+          <span className="tb-label tb-label-md">Примеры и схемы</span>
         </button>
         <button
           type="button"
@@ -260,7 +262,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           title="Сохранить схему и пользовательские микросхемы в файл .logic.json"
         >
           <Download size={15} />
-          <span>Сохранить в файл</span>
+          <span className="tb-label tb-label-md">Сохранить в файл</span>
         </button>
         <button
           type="button"
@@ -269,7 +271,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           title="Загрузить проект из .logic.json (вместе с его микросхемами)"
         >
           <Upload size={15} />
-          <span>Загрузить проект</span>
+          <span className="tb-label tb-label-md">Загрузить проект</span>
         </button>
         <button
           type="button"
