@@ -2514,3 +2514,43 @@ body.light .tb-btn:disabled,
 body.light .inspector-actions-stack button:disabled {
   opacity: 0.55;
 }
+
+/* ---------------- Светлая тема: экспорт листов и редактор шаблонов ----------------
+   Перекрывает тёмные цвета, жёстко заданные в components/print/print.css. */
+body.light :is(.tpl-select-wide, .tpl-name-input, .tpl-header-controls select, .tpl-seg button),
+body.light .tpl-field :is(input[type='text'], input[type='number'], select, textarea) {
+  background: var(--bg-card);
+  border-color: var(--border-strong);
+  color: var(--text-main);
+}
+body.light .tpl-seg button { border: none; }
+body.light :is(.tpl-format-btn, .tpl-tool-btn) {
+  background: var(--bg-panel-elevated);
+  border-color: var(--border-strong);
+  color: var(--tb-btn-text);
+}
+body.light :is(.tpl-format-btn, .tpl-tool-btn):hover { border-color: var(--node-card-border); }
+body.light :is(.tpl-format-btn.active, .tpl-tool-btn.active, .tpl-seg button.on) {
+  background: #e0f2fe;
+  border-color: var(--accent-cyan);
+  color: var(--accent-soft-text);
+}
+body.light .tpl-seg,
+body.light :is(.tpl-tools, .tpl-inspector, .modal-header, .modal-window) { border-color: var(--border-strong); }
+body.light .tpl-tools-sep { background: var(--border-strong); }
+body.light .tpl-stage,
+body.light .tpl-preview-sheet { background: #cbd5e1; }
+body.light .tpl-statusbar {
+  background: var(--bg-panel-elevated);
+  border-color: var(--border-strong);
+  color: var(--tb-btn-text);
+}
+body.light :is(.tpl-canvas, .tpl-preview-sheet img) { box-shadow: 0 6px 20px var(--node-shadow); }
+body.light .tpl-token-list code { color: var(--accent-text); }
+body.light .tpl-warn { color: var(--amber-text); }
+body.light .tpl-note { color: var(--accent-soft-text); }
+body.light .tpl-error { color: var(--rose-text); }
+body.light .btn-secondary:hover { background: var(--toolbar-group-bg); }
+body.light .btn-danger,
+body.light .btn-danger:hover { color: var(--rose-text); }
+body.light .modal-close-btn:hover { color: var(--text-main); }
